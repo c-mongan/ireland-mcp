@@ -85,6 +85,29 @@ describe("CKAN modules", () => {
     expect(fetch.calls).toHaveLength(1);
   });
 
+  it("does not cache an incomplete CKAN package response", async () => {
+    let invalid = true;
+    const fetch = fakeFetch([{
+      match: (url) => {
+        if (!url.includes("package_show?id=moby-bikes") || !invalid) return false;
+        invalid = false;
+        return true;
+      },
+      body: '{"success":true,"result":{}}'
+    }, {
+      match: /package_show\?id=moby-bikes/,
+      body: '{"success":true,"result":{"id":"moby-bikes","name":"moby-bikes","title":"Moby Bikes","resources":[]}}'
+    }]);
+    const ctx = createContext({ fetch });
+    const first = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, ctx);
+    expect(first.ok).toBe(false);
+    expect(first.body.error.code).toBe("UPSTREAM_DOWN");
+    const recovered = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, ctx);
+    expect(recovered.ok).toBe(true);
+    expect(recovered.body.url).toBe("https://data.gov.ie/dataset/moby-bikes");
+    expect(fetch.calls).toHaveLength(2);
+  });
+
   it("participates in cross-source search and fetch", async () => {
     const ctx = createContext({ fetch: fakeFetch(routes) });
     const hits = await smartDublinModule.search!("bike", 2, ctx);

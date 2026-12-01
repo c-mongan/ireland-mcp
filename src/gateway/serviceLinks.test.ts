@@ -22,7 +22,12 @@ it.each([
   "My water has been turned off",
   "My water went off",
   "My water shutoff is affecting 12 Example Road",
-  "My water is off at 12 Quality Street"
+  "My water is off at 12 Quality Street",
+  "My water has been turned off at 12 Power Street",
+  "A water outage after a power cut",
+  "My water was shut-off at 12 Example Road",
+  "My tap is dry at 12 Example Road",
+  "The tap has run dry at 12 Example Road"
 ])("keeps water-supply questions on the official handoff path: %s", (query) => {
   expect(serviceLinksFor(query)).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
 });
@@ -30,4 +35,6 @@ it.each([
 it("does not replace a water-quality dataset search with an outage handoff", () => {
   expect(serviceLinksFor("Was the water quality monitoring station shut off in 2024?")).toEqual([]);
   expect(serviceLinksFor("Was the electricity shut off at the water treatment plant?")).toEqual([]);
+  expect(serviceLinksFor("Historical water outage records in Dublin in 2024")).toEqual([]);
+  expect(serviceLinksFor("Was the power shut off at the water plant?")).toEqual([]);
 });

@@ -156,6 +156,8 @@ describe("meta tools", () => {
     ["MY WATER’S OFF AT 12 EXAMPLE ROAD", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["My water has gone off", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["My water is off at 12 Quality Street", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water has been turned off at 12 Power Street", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My tap is dry at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["I have no running water at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["My water was shut off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"]
   ])("returns an official handoff offline for %s", async (query, publisher, url, limit) => {
@@ -187,7 +189,7 @@ describe("meta tools", () => {
   });
 
   it("does not confuse enforcement orders or electricity outages with service handoffs", () => {
-    for (const text of ["FSAI enforcement orders", "electricity outage", "car recall", "Was the water quality monitoring station shut off in 2024?", "Was the electricity shut off at the water treatment plant?"]) {
+    for (const text of ["FSAI enforcement orders", "electricity outage", "car recall", "Was the water quality monitoring station shut off in 2024?", "Was the electricity shut off at the water treatment plant?", "Historical water outage records in Dublin in 2024"]) {
       expect(catalogueOf(appModules().modules, { text })).not.toHaveProperty("service_links");
     }
   });

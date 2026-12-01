@@ -104,6 +104,31 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string): D
   return { ...value, records: value.records };
 }
 
+function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
+  const value = unwrap(body, portal);
+  if (value === null || typeof value !== "object" || Array.isArray(value)
+    || !value.id || typeof value.id !== "string"
+    || !value.name || typeof value.name !== "string"
+    || !value.title || typeof value.title !== "string"
+    || (value.resources !== undefined && !Array.isArray(value.resources))) {
+    malformedCkan(portal);
+  }
+  return value;
+}
+
+function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string): { count: number; results: CkanPackage[] } {
+  const value = unwrap(body, portal);
+  if (value === null || typeof value !== "object" || Array.isArray(value)
+    || !Number.isSafeInteger(value.count) || value.count < 0
+    || !Array.isArray(value.results)) {
+    malformedCkan(portal);
+  }
+  for (const entry of value.results) {
+    unwrapPackage({ success: true, result: entry }, portal);
+  }
+  return value;
+}
+
 function clip(text: string | null | undefined, max: number): string {
   if (!text) return "";
   const flat = text.replace(/\s+/g, " ").trim();
@@ -116,11 +141,6 @@ export function createCkanModule(config: CkanConfig): SourceModule {
   const ttl = config.ttlMs ?? HOUR;
   const datasetUrl = (name: string) => `${site}/dataset/${name}`;
   const ex = config.examples ?? DEFAULT_EXAMPLES;
-
-  // CKAN can answer 200 with success:false; reject it inside the loader so it is never cached.
-  const rejectUnsuccessful = (body: CkanEnvelope<unknown>) => {
-    unwrap(body, portal);
-  };
 
   const summarise = (p: CkanPackage) => ({
     id: p.name,
@@ -135,15 +155,21 @@ export function createCkanModule(config: CkanConfig): SourceModule {
 
   async function packageSearch(ctx: ToolContext, params: Record<string, string>) {
     const url = `${api}/package_search?${new URLSearchParams(params).toString()}`;
-    const result = await ctx.cachedJson<CkanEnvelope<{ count: number; results: CkanPackage[] }>>(url, ttl, { label: portal, validate: rejectUnsuccessful });
-    return { url, value: unwrap(result.value, portal), cached: result.cached, stale: result.stale };
+    const result = await ctx.cachedJson<CkanEnvelope<{ count: number; results: CkanPackage[] }>>(url, ttl, {
+      label: portal,
+      validate: (body) => { unwrapPackageSearch(body, portal); }
+    });
+    return { url, value: unwrapPackageSearch(result.value, portal), cached: result.cached, stale: result.stale };
   }
 
   async function packageShow(ctx: ToolContext, id: string) {
     if (!DATASET_ID.test(id)) throw new ToolError("BAD_ARGS", `Dataset id must be the dataset's URL name, e.g. '${ex.dataset}'.`);
     const url = `${api}/package_show?id=${encodeURIComponent(id)}`;
-    const result = await ctx.cachedJson<CkanEnvelope<CkanPackage>>(url, ttl, { label: portal, validate: rejectUnsuccessful });
-    return { url, value: unwrap(result.value, portal), cached: result.cached, stale: result.stale };
+    const result = await ctx.cachedJson<CkanEnvelope<CkanPackage>>(url, ttl, {
+      label: portal,
+      validate: (body) => { unwrapPackage(body, portal); }
+    });
+    return { url, value: unwrapPackage(result.value, portal), cached: result.cached, stale: result.stale };
   }
 
   const searchTool = defineTool({

@@ -13,14 +13,29 @@ const WATER_ISSUE = new RegExp(`\\b(?:${[
   "water off",
   "water cuts?",
   "(?:is|was|has been|been) off",
-  "(?:cut|shut|gone|turned|went) off",
+  "(?:cut|shut)[ -]+off",
+  "(?:gone|turned|went) off",
   "(?:cutoff|shutoff)",
   "(?:is |was )?(?:unavailable|not available|not working|not running|not flowing|not on|stopped)",
+  "taps? (?:(?:is|are|was|were|has been|have been|has run|have run|runs?|ran) )?dry",
+  "dry taps?",
   "pressure (?:is )?low",
   "low pressure"
 ].join("|")})\\b`);
-const WATER_DATA_TOPIC = /\b(?:water (?:quality|monitoring|treatment|levels?|pollution)|monitoring station|measurements?|readings?|samples?|statistics?|datasets?)\b/;
+const WATER_SUBJECT = /\b(?:water|taps?|uisce eireann)\b/;
+const WATER_DATA_TOPIC = /\b(?:water (?:quality|monitoring|treatment|plant|works|levels?|pollution)|monitoring station|measurements?|readings?|samples?|statistics?|datasets?|historical|history|records?|archive)\b/;
 const OTHER_UTILITY = /\b(?:electricity|electric|power|gas)\b/;
+
+function isWaterSupplyIssue(query: string): boolean {
+  if (WATER_DATA_TOPIC.test(query) || !WATER_ISSUE.test(query)) return false;
+  const subjectAt = query.search(WATER_SUBJECT);
+  if (subjectAt < 0) return false;
+  const utilityAt = query.search(OTHER_UTILITY);
+  const explicitSupply = /\b(?:my|our) (?:water|tap)\b/.test(query)
+    || /\bwater (?:outage|supply)\b/.test(query)
+    || /\bno (?:running )?water\b/.test(query);
+  return utilityAt < 0 || utilityAt >= subjectAt || explicitSupply;
+}
 
 interface ServiceLink {
   id: string;
@@ -52,8 +67,7 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
   },
   {
     reviewed: true,
-    matches: q => !WATER_DATA_TOPIC.test(q) && !OTHER_UTILITY.test(q)
-      && /\b(water|uisce eireann)\b/.test(q) && WATER_ISSUE.test(q),
+    matches: isWaterSupplyIssue,
     link: {
       id: "official-service:water-supply",
       task: "Check Uisce Éireann supply updates",
