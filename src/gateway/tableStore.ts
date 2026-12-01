@@ -21,8 +21,8 @@ export class TableStore implements PersistentStore {
   async set(key: string, entry: CacheEntry): Promise<void> {
     const value = JSON.stringify(entry.value);
     if (value.length > MAX_VALUE_CHARS) {
-      // Too large to store: drop any older row for this key, which is now stale (fire and forget).
-      this.client.deleteEntity("c", hashKey(key)).catch(() => undefined);
+      // Too large to store: drop any older row for this key, which is now stale.
+      await this.client.deleteEntity("c", hashKey(key)).catch(() => undefined);
       return;
     }
     await this.client.upsertEntity({

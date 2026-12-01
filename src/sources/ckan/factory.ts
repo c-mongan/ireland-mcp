@@ -155,7 +155,7 @@ function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPac
   const title = optionalString(value.title);
   // Drop individual bad resources, but a non-array list, or one where nothing survives, is malformed
   // and must not be cached as a dataset with no resources.
-  if (value.resources !== undefined && value.resources !== null && !Array.isArray(value.resources)) malformedCkan(portal);
+  if (value.resources !== undefined && !Array.isArray(value.resources)) malformedCkan(portal);
   const resources = Array.isArray(value.resources) ? value.resources.map(sanitiseResource).filter((r): r is CkanResource => r !== undefined) : [];
   if (Array.isArray(value.resources) && value.resources.length > 0 && resources.length === 0) malformedCkan(portal);
   return {

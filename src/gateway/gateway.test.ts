@@ -209,6 +209,20 @@ describe("TieredCache", () => {
     await expect(cache.getOrLoad("k", 60_000, async () => { throw down; }, validate)).rejects.toBe(down);
   });
 
+  it("keeps an invalid stored row out of the in-memory tier", async () => {
+    const stored: CacheEntry = { value: { records: [] }, expiresAt: 60_000, storedAt: 0 };
+    const get = vi.fn(async () => stored);
+    const cache = new TieredCache({ now: () => 1, store: { get, set: async () => undefined } });
+    const validate = (value: { records: unknown[] }) => {
+      if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
+    };
+    const down = new ToolError("UPSTREAM_DOWN", "down", { retryable: true });
+    await expect(cache.getOrLoad("k", 60_000, async () => { throw down; }, validate)).rejects.toBe(down);
+    // Without a validator the next caller would get a memory hit if the row had entered the LRU.
+    await cache.getOrLoad("k", 60_000, async () => ({ records: [{}] }));
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
   it("overwrites an invalid stored entry when the refresh succeeds", async () => {
     const written: unknown[] = [];
     const stored: CacheEntry = { value: { records: [] }, expiresAt: 60_000, storedAt: 0 };

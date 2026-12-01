@@ -8,12 +8,12 @@ export interface CacheEntry {
   storedAt: number;
 }
 
-/** Durable second tier (Azure Table Storage in production). */
 /** Returned by a validator for a value that is valid to return now but must not be cached. */
 export const NO_STORE = "no-store" as const;
 /** Throw a ToolError for an invalid value; return NO_STORE for a valid value that must not be cached. */
 export type Validator<T> = (value: T) => unknown;
 
+/** Durable second tier (Azure Table Storage in production). */
 export interface PersistentStore {
   get(key: string): Promise<CacheEntry | undefined>;
   set(key: string, entry: CacheEntry): Promise<void>;
@@ -72,22 +72,10 @@ export class TieredCache {
   }
 
   private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: Validator<T>): Promise<CacheResult<T>> {
-    let existing = await this.lookup(key);
-    // Re-check every hit: an entry may come from an older deploy's store or a call without this validator.
-    // An entry that fails validation (or should never have been stored) is a miss: it is evicted from
-    // memory and never served, not even as a stale fallback. A successful refresh overwrites it.
-    if (existing && validate) {
-      let usable: boolean;
-      try {
-        usable = validate(existing.value as T) !== NO_STORE;
-      } catch {
-        usable = false;
-      }
-      if (!usable) {
-        this.memory.delete(key);
-        existing = undefined;
-      }
-    }
+    // Every hit is re-checked: an entry may come from an older deploy's store or a call without this
+    // validator. One that fails validation (or should not have been stored) is a miss and is never served,
+    // not even as a stale fallback; a successful refresh overwrites it.
+    const existing = await this.lookup(key, validate);
     if (existing && existing.expiresAt > this.now()) {
       return { value: existing.value as T, cached: true, stale: false };
     }
@@ -113,12 +101,26 @@ export class TieredCache {
     }
   }
 
-  private async lookup(key: string): Promise<CacheEntry | undefined> {
+  private async lookup<T>(key: string, validate?: Validator<T>): Promise<CacheEntry | undefined> {
+    const usable = (entry: CacheEntry) => {
+      if (!validate) return true;
+      try {
+        return validate(entry.value as T) !== NO_STORE;
+      } catch {
+        return false;
+      }
+    };
     const hit = this.memory.get(key);
-    if (hit) return hit;
+    if (hit) {
+      if (usable(hit)) return hit;
+      this.memory.delete(key);
+      return undefined;
+    }
     if (!this.store) return undefined;
     const persisted = await this.store.get(key).catch(() => undefined);
-    if (persisted) this.memory.set(key, persisted);
+    // Validate before the entry enters the in-memory tier.
+    if (!persisted || !usable(persisted)) return undefined;
+    this.memory.set(key, persisted);
     return persisted;
   }
 }

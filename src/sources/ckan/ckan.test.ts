@@ -230,7 +230,7 @@ describe("CKAN modules", () => {
     expect(call.body.error.code).toBe("UPSTREAM_DOWN");
   });
 
-  it.each([{ resources: "none" }, { resources: [null, { format: "CSV" }] }])("rejects a dataset whose resource list is unusable: %j", async (fields) => {
+  it.each([{ resources: "none" }, { resources: null }, { resources: [null, { format: "CSV" }] }])("rejects a dataset whose resource list is unusable: %j", async (fields) => {
     const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result: { id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", ...fields } }) }]);
     const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
     expect(call.body.error.code).toBe("UPSTREAM_DOWN");
