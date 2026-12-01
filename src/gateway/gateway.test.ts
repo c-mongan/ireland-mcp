@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { TieredCache, type CacheEntry, type PersistentStore } from "./cache.js";
+import { NO_STORE, TieredCache, type CacheEntry, type PersistentStore } from "./cache.js";
 import { createContext } from "./context.js";
 import { bound, envelope, MAX_LIMIT } from "./envelope.js";
 import { ToolError, toToolError } from "./errors.js";
@@ -165,9 +165,9 @@ describe("TieredCache", () => {
     expect(data.get("new")?.value).toBe("n");
   });
 
-  it("revalidates fresh cache hits before returning them", async () => {
-    const cache = new TieredCache({ now: () => 1 });
-    await cache.getOrLoad("k", 60_000, async () => ({ records: [] }));
+  it("revalidates fresh entries read back from the persistent store", async () => {
+    const stored: CacheEntry = { value: { records: [] }, expiresAt: 60_000, storedAt: 0 };
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => stored, set: async () => undefined } });
     const validate = (value: { records: unknown[] }) => {
       if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
     };
@@ -178,6 +178,71 @@ describe("TieredCache", () => {
       stale: false
     });
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes a stored entry when its validator crashes on an older shape", async () => {
+    const stored: CacheEntry = { value: { legacy: true }, expiresAt: 60_000, storedAt: 0 };
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => stored, set: async () => undefined } });
+    const validate = (value: { records?: unknown[] }) => {
+      if (value.records!.length === 0) throw new ToolError("UPSTREAM_DOWN", "empty", { retryable: false });
+    };
+    const loader = vi.fn(async () => ({ records: [{}] }));
+    await expect(cache.getOrLoad("k", 60_000, loader, validate)).resolves.toMatchObject({ value: { records: [{}] }, cached: false });
+    await expect(cache.getOrLoad("k", 60_000, loader, validate)).resolves.toMatchObject({ value: { records: [{}] }, cached: true });
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes an in-memory entry loaded without a validator when the validator crashes on it", async () => {
+    const cache = new TieredCache({ now: () => 1 });
+    await cache.getOrLoad("k", 60_000, async () => ({ legacy: true }));
+    const validate = (value: { records?: unknown[] }) => { void value.records!.length; };
+    await expect(cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate)).resolves.toMatchObject({ value: { records: [] }, cached: false });
+  });
+
+  it("never serves an invalid stored entry, even as a stale fallback when the refresh fails", async () => {
+    const stored: CacheEntry = { value: { records: [] }, expiresAt: 0, storedAt: 0 };
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => stored, set: async () => undefined } });
+    const validate = (value: { records: unknown[] }) => {
+      if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
+    };
+    const down = new ToolError("UPSTREAM_DOWN", "down", { retryable: true });
+    await expect(cache.getOrLoad("k", 60_000, async () => { throw down; }, validate)).rejects.toBe(down);
+  });
+
+  it("keeps an invalid stored row out of the in-memory tier", async () => {
+    const stored: CacheEntry = { value: { records: [] }, expiresAt: 60_000, storedAt: 0 };
+    const get = vi.fn(async () => stored);
+    const cache = new TieredCache({ now: () => 1, store: { get, set: async () => undefined } });
+    const validate = (value: { records: unknown[] }) => {
+      if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
+    };
+    const down = new ToolError("UPSTREAM_DOWN", "down", { retryable: true });
+    await expect(cache.getOrLoad("k", 60_000, async () => { throw down; }, validate)).rejects.toBe(down);
+    // Without a validator the next caller would get a memory hit if the row had entered the LRU.
+    await cache.getOrLoad("k", 60_000, async () => ({ records: [{}] }));
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("overwrites an invalid stored entry when the refresh succeeds", async () => {
+    const written: unknown[] = [];
+    const stored: CacheEntry = { value: { records: [] }, expiresAt: 60_000, storedAt: 0 };
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => stored, set: async (_key, entry) => { written.push(entry.value); } } });
+    const validate = (value: { records: unknown[] }) => {
+      if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
+    };
+    await expect(cache.getOrLoad("k", 60_000, async () => ({ records: [{}] }), validate)).resolves.toMatchObject({ cached: false });
+    expect(written).toEqual([{ records: [{}] }]);
+  });
+
+  it("returns a NO_STORE value uncached and never stores it", async () => {
+    const written: unknown[] = [];
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => undefined, set: async (_key, entry) => { written.push(entry.value); } } });
+    const loader = vi.fn(async () => ({ records: [] }));
+    const validate = () => NO_STORE;
+    await expect(cache.getOrLoad("k", 60_000, loader, validate)).resolves.toMatchObject({ value: { records: [] }, cached: false });
+    await expect(cache.getOrLoad("k", 60_000, loader, validate)).resolves.toMatchObject({ cached: false });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(written).toEqual([]);
   });
 
   it("ignores persistent store failures", async () => {

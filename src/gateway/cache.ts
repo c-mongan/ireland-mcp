@@ -8,6 +8,11 @@ export interface CacheEntry {
   storedAt: number;
 }
 
+/** Returned by a validator for a value that is valid to return now but must not be cached. */
+export const NO_STORE = "no-store" as const;
+/** Throw a ToolError for an invalid value; return NO_STORE for a valid value that must not be cached. */
+export type Validator<T> = (value: T) => unknown;
+
 /** Durable second tier (Azure Table Storage in production). */
 export interface PersistentStore {
   get(key: string): Promise<CacheEntry | undefined>;
@@ -52,7 +57,7 @@ export class TieredCache {
     this.now = options.now ?? Date.now;
   }
 
-  async getOrLoad<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: (value: T) => void): Promise<CacheResult<T>> {
+  async getOrLoad<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: Validator<T>): Promise<CacheResult<T>> {
     const pending = this.inflight.get(key) as Promise<CacheResult<T>> | undefined;
     if (pending) return { ...await pending, cached: true };
 
@@ -66,27 +71,21 @@ export class TieredCache {
     }
   }
 
-  private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: (value: T) => void): Promise<CacheResult<T>> {
-    let existing = await this.lookup(key);
-    if (existing && validate) {
-      try {
-        validate(existing.value as T);
-      } catch (error) {
-        if (!(error instanceof ToolError)) throw error;
-        this.memory.delete(key);
-        existing = undefined;
-      }
-    }
+  private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: Validator<T>): Promise<CacheResult<T>> {
+    // Every hit is re-checked: an entry may come from an older deploy's store or a call without this
+    // validator. One that fails validation (or should not have been stored) is a miss and is never served,
+    // not even as a stale fallback; a successful refresh overwrites it.
+    const existing = await this.lookup(key, validate);
     if (existing && existing.expiresAt > this.now()) {
       return { value: existing.value as T, cached: true, stale: false };
     }
     return this.refresh(key, ttlMs, loader, existing, validate);
   }
 
-  private async refresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, existing?: CacheEntry, validate?: (value: T) => void): Promise<CacheResult<T>> {
+  private async refresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, existing?: CacheEntry, validate?: Validator<T>): Promise<CacheResult<T>> {
     try {
       const value = await loader();
-      validate?.(value);
+      if (validate?.(value) === NO_STORE) return { value, cached: false, stale: false };
       const now = this.now();
       const entry: CacheEntry = { value, expiresAt: now + ttlMs, storedAt: now };
       this.memory.set(key, entry);
@@ -102,12 +101,26 @@ export class TieredCache {
     }
   }
 
-  private async lookup(key: string): Promise<CacheEntry | undefined> {
+  private async lookup<T>(key: string, validate?: Validator<T>): Promise<CacheEntry | undefined> {
+    const usable = (entry: CacheEntry) => {
+      if (!validate) return true;
+      try {
+        return validate(entry.value as T) !== NO_STORE;
+      } catch {
+        return false;
+      }
+    };
     const hit = this.memory.get(key);
-    if (hit) return hit;
+    if (hit) {
+      if (usable(hit)) return hit;
+      this.memory.delete(key);
+      return undefined;
+    }
     if (!this.store) return undefined;
     const persisted = await this.store.get(key).catch(() => undefined);
-    if (persisted) this.memory.set(key, persisted);
+    // Validate before the entry enters the in-memory tier.
+    if (!persisted || !usable(persisted)) return undefined;
+    this.memory.set(key, persisted);
     return persisted;
   }
 }

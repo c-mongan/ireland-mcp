@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HOUR } from "../../gateway/context.js";
 import { bound, envelope, MAX_LIMIT, type SourceInfo } from "../../gateway/envelope.js";
+import { NO_STORE } from "../../gateway/cache.js";
 import { ToolError } from "../../gateway/errors.js";
 import type { SourceCard } from "../../gateway/cards.js";
 import { defineTool, type Domain, type SourceModule, type ToolContext } from "../../gateway/module.js";
@@ -56,6 +57,7 @@ interface CkanResource {
 
 interface DatastoreResult {
   total?: number;
+  total_was_estimated?: boolean;
   fields?: Array<{ id: string; type: string }>;
   records?: Array<Record<string, unknown>>;
 }
@@ -84,6 +86,17 @@ function malformedDatastore(portal: string): never {
   throw new ToolError("UPSTREAM_DOWN", `${portal} returned a malformed datastore response.`, { retryable: false });
 }
 
+/** CKAN booleans sometimes arrive as strings; "true"/"false" in any case count, anything else is unknown. */
+function flag(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const lower = value.trim().toLowerCase();
+    if (lower === "true") return true;
+    if (lower === "false") return false;
+  }
+  return undefined;
+}
+
 function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, offset: number): DatastoreResult & { records: Array<Record<string, unknown>> } {
   const value = unwrap(body, portal);
   if (value === null || typeof value !== "object" || Array.isArray(value)) malformedDatastore(portal);
@@ -98,43 +111,69 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, of
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  if (value.total !== undefined && ((value.records.length > 0 && offset + value.records.length > value.total)
-    || (offset < value.total && value.records.length === 0))) {
+  // An exact total bounds the page both ways. An estimated total (total_was_estimated, e.g. from stale
+  // planner statistics) bounds nothing: any page is accepted, and the caller never caches an empty one.
+  const estimated = flag(value.total_was_estimated) === true;
+  if (value.total !== undefined && !estimated
+    && ((value.records.length > 0 && offset + value.records.length > value.total)
+      || (offset < value.total && value.records.length === 0))) {
     malformedDatastore(portal);
   }
-  return { ...value, records: value.records };
+  return { ...value, total_was_estimated: estimated, records: value.records };
 }
 
-function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
-  const value = unwrap(body, portal);
-  const stringOrNull = (field: unknown) => field === undefined || field === null || typeof field === "string";
-  const validResource = (resource: unknown) => {
-    if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return false;
-    const item = resource as Record<string, unknown>;
-    return typeof item.id === "string" && item.id.length > 0
-      && stringOrNull(item.name) && stringOrNull(item.format) && stringOrNull(item.url)
-      && stringOrNull(item.description) && stringOrNull(item.last_modified)
-      && (item.datastore_active === undefined || typeof item.datastore_active === "boolean");
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const optionalString = (value: unknown) => (typeof value === "string" ? value : null);
+
+function sanitiseResource(resource: unknown): CkanResource | undefined {
+  if (!isRecord(resource) || typeof resource.id !== "string" || !resource.id) return undefined;
+  const active = flag(resource.datastore_active);
+  return {
+    id: resource.id,
+    name: optionalString(resource.name),
+    format: optionalString(resource.format),
+    url: optionalString(resource.url),
+    description: optionalString(resource.description),
+    last_modified: optionalString(resource.last_modified),
+    ...(active === undefined ? {} : { datastore_active: active })
   };
-  if (value === null || typeof value !== "object" || Array.isArray(value)
-    || !value.id || typeof value.id !== "string"
-    || !value.name || typeof value.name !== "string"
-    || !value.title || typeof value.title !== "string"
-    || !stringOrNull(value.notes) || !stringOrNull(value.license_title)
-    || !stringOrNull(value.license_url) || !stringOrNull(value.metadata_modified)
-    || (value.resources !== undefined && (!Array.isArray(value.resources) || !value.resources.every(validResource)))
-    || (value.tags !== undefined && (!Array.isArray(value.tags)
-      || !value.tags.every((tag) => tag !== null && typeof tag === "object" && typeof tag.name === "string")))
-    || (value.organization !== undefined && value.organization !== null
-      && (typeof value.organization !== "object" || Array.isArray(value.organization)
-        || (value.organization.name !== undefined && typeof value.organization.name !== "string")
-        || (value.organization.title !== undefined && typeof value.organization.title !== "string")))) {
+}
+
+/**
+ * A package needs a usable id and URL name. Optional fields of the wrong type are dropped (null) and
+ * unusable resources or tags are skipped, but a resource list that is not an array, or in which no
+ * resource is usable, makes the package malformed rather than a dataset with no resources.
+ */
+function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
+  const value: unknown = unwrap(body, portal);
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id || typeof value.name !== "string" || !value.name) {
     malformedCkan(portal);
   }
-  return value;
+  const orgName = isRecord(value.organization) ? optionalString(value.organization.name) ?? "" : "";
+  const orgTitle = isRecord(value.organization) ? optionalString(value.organization.title) || orgName : "";
+  const title = optionalString(value.title);
+  // Drop individual bad resources, but a non-array list, or one where nothing survives, is malformed
+  // and must not be cached as a dataset with no resources.
+  if (value.resources !== undefined && !Array.isArray(value.resources)) malformedCkan(portal);
+  const resources = Array.isArray(value.resources) ? value.resources.map(sanitiseResource).filter((r): r is CkanResource => r !== undefined) : [];
+  if (Array.isArray(value.resources) && value.resources.length > 0 && resources.length === 0) malformedCkan(portal);
+  return {
+    id: value.id,
+    name: value.name,
+    // Some live data.gov.ie datasets have an empty title; label them by their URL name.
+    title: title?.trim() || value.name,
+    notes: optionalString(value.notes),
+    license_title: optionalString(value.license_title),
+    license_url: optionalString(value.license_url),
+    metadata_modified: optionalString(value.metadata_modified) ?? undefined,
+    organization: orgTitle ? { name: orgName, title: orgTitle } : null,
+    resources,
+    tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is { name: string } => isRecord(tag) && typeof tag.name === "string") : []
+  };
 }
 
-function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string, rows?: number): { count: number; results: CkanPackage[] } {
+function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string, rows?: number): { count: number; results: CkanPackage[]; skipped?: number } {
   const value = unwrap(body, portal);
   if (value === null || typeof value !== "object" || Array.isArray(value)
     || !Number.isSafeInteger(value.count) || value.count < 0
@@ -142,10 +181,18 @@ function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPa
     || (rows !== undefined && rows > 0 && value.count > 0 && value.results.length === 0)) {
     malformedCkan(portal);
   }
+  // Skip an individual malformed dataset rather than failing the whole search; the envelope itself must be sound.
+  const results: CkanPackage[] = [];
   for (const entry of value.results) {
-    unwrapPackage({ success: true, result: entry }, portal);
+    try {
+      results.push(unwrapPackage({ success: true, result: entry }, portal));
+    } catch (error) {
+      if (!(error instanceof ToolError)) throw error;
+    }
   }
-  return value;
+  // A page where nothing survives is not an empty result and must not be cached as one.
+  if (value.results.length > 0 && results.length === 0) malformedCkan(portal);
+  return { ...value, results, ...(results.length < value.results.length ? { skipped: value.results.length - results.length } : {}) };
 }
 
 function clip(text: string | null | undefined, max: number): string {
@@ -206,12 +253,14 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       const fq = [organization ? `organization:${organization}` : "", format ? `res_format:"${format}"` : ""].filter(Boolean).join(" AND ");
       const result = await packageSearch(ctx, { q: query, rows: String(Math.min(limit, 1000)), ...(fq ? { fq } : {}) });
       const { items, truncated } = bound(result.value.results.map(summarise), limit);
+      // total is the portal's own count; skipped malformed datasets are reported separately.
+      const skipped = result.value.skipped ?? 0;
       return envelope(info, {
-        data: { total: result.value.count, datasets: items },
+        data: { total: result.value.count, datasets: items, ...(skipped ? { skipped_malformed: skipped } : {}) },
         url: `${site}/dataset?q=${encodeURIComponent(query)}`,
         cached: result.cached,
         stale: result.stale,
-        truncated: truncated || result.value.count > items.length
+        truncated: truncated || result.value.count > items.length + skipped
       });
     }
   });
@@ -265,20 +314,26 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       const url = `${api}/datastore_search?${params.toString()}`;
       const result = await ctx.cachedJson<CkanEnvelope<DatastoreResult>>(url, ttl, {
         label: portal,
-        validate: (body) => { unwrapDatastore(body, portal, offset); }
+        // An empty page under an estimated total is returned but never cached.
+        validate: (body) => {
+          const page = unwrapDatastore(body, portal, offset);
+          return page.total_was_estimated && page.records.length === 0 ? NO_STORE : undefined;
+        }
       });
       const value = unwrapDatastore(result.value, portal, offset);
       const records = value.records;
       return envelope(info, {
         data: {
           total: value.total ?? null,
+          ...(value.total_was_estimated === true ? { total_is_estimate: true } : {}),
           fields: (value.fields ?? []).filter((f) => f.id !== "_id").map((f) => ({ name: f.id, type: f.type })),
           records
         },
         url,
         cached: result.cached,
         stale: result.stale,
-        truncated: (value.total ?? 0) > offset + records.length
+        // An estimated total cannot bound the page, so only a full page signals more rows.
+        truncated: value.total_was_estimated === true ? records.length >= limit : (value.total ?? 0) > offset + records.length
       });
     }
   });

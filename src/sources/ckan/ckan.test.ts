@@ -68,11 +68,12 @@ describe("CKAN modules", () => {
     expect(body.error.message).toMatch(/malformed (?:CKAN|datastore)/);
   });
 
-  it("refreshes a fresh malformed datastore entry from an older cache", async () => {
+  it("refreshes a fresh malformed datastore entry from an older persisted cache", async () => {
     const resourceId = "330d9b75-0e85-4c95-b948-58b86acaa577";
-    const url = `https://data.smartdublin.ie/api/3/action/datastore_search?resource_id=${resourceId}&limit=50&offset=0`;
-    const cache = new TieredCache({ now: () => 0 });
-    await cache.getOrLoad(`GET ${url} `, 60_000, async () => ({ success: true, result: { total: 0 } }));
+    const cache = new TieredCache({ now: () => 0, store: {
+      get: async () => ({ value: { success: true, result: { total: 0 } }, expiresAt: 60_000, storedAt: 0 }),
+      set: async () => undefined
+    } });
     const fetch = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"records":[],"total":0}}' }]);
     const result = await callTool(
       smartDublinModule,
@@ -109,10 +110,11 @@ describe("CKAN modules", () => {
   });
 
   it.each([
-    { notes: 4 },
-    { resources: [null] },
-    { resources: [{ id: "resource", format: 4 }] }
-  ])("rejects malformed nested CKAN package metadata: %j", async (fields) => {
+    [{ notes: 4 }, { description: "" }],
+    [{ resources: [null, { id: "kept" }] }, { resources: [{ id: "kept" }] }],
+    [{ resources: [{ id: "resource", format: 4, datastore_active: "true" }] }, { resources: [{ id: "resource", format: null, datastore: true }] }],
+    [{ organization: { name: "dlr", title: null } }, { publisher: "dlr" }]
+  ])("drops malformed optional CKAN package fields instead of hiding the dataset: %j", async (fields, expected) => {
     const result = {
       id: "moby-bikes",
       name: "moby-bikes",
@@ -121,6 +123,115 @@ describe("CKAN modules", () => {
       ...fields
     };
     const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
+    expect(call.ok).toBe(true);
+    expect(call.body.data).toMatchObject(expected);
+  });
+
+  it.each([{ id: "" }, { name: 4 }, { id: undefined }])("rejects a CKAN package without a usable id and name: %j", async (fields) => {
+    const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result: { id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", ...fields } }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it("passes the live data.gov.ie 'population' search, which includes untitled census datasets", async () => {
+    // Trimmed from https://data.gov.ie/api/3/action/package_search?q=population&rows=3 (2026-12-01).
+    const fetch = fakeFetch([{ match: /package_search/, file: f("package-search-population-untitled.json") }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "population", limit: 3 }, fetch);
+    expect(call.ok).toBe(true);
+    expect(call.body.data.total).toBeGreaterThan(0);
+    expect(call.body.data.datasets.map((d: { id: string; title: string }) => [d.id, d.title])).toEqual([
+      ["population-classified-by-area", "Population Distribution and Movements"],
+      ["census-2011-results", "census-2011-results"],
+      ["census-2006-results", "census-2006-results"]
+    ]);
+  });
+
+  it("keeps live CKAN datasets that have an empty title, labelled by their URL name", async () => {
+    // data.gov.ie returns datasets such as census-2011-results with title "".
+    const untitled = { id: "census-2011-results", name: "census-2011-results", title: "", resources: [] };
+    const result = { count: 2, results: [{ id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", resources: [] }, untitled] };
+    const fetch = fakeFetch([
+      { match: /package_search/, body: JSON.stringify({ success: true, result }) },
+      { match: /package_show/, body: JSON.stringify({ success: true, result: untitled }) }
+    ]);
+    const ctx = createContext({ fetch });
+    const search = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "population" }, ctx);
+    expect(search.ok).toBe(true);
+    expect(JSON.stringify(search.body.data)).toContain('"title":"census-2011-results"');
+    const show = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "census-2011-results" }, ctx);
+    expect(show.ok).toBe(true);
+    expect(show.body.data).toMatchObject({ id: "census-2011-results", title: "census-2011-results" });
+  });
+
+  it("skips one malformed dataset in a search instead of failing the whole page", async () => {
+    const result = {
+      count: 2,
+      results: [{ id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", resources: [] }, { id: "broken", title: "Broken", resources: [] }]
+    };
+    const fetch = fakeFetch([{ match: /package_search/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike" }, fetch);
+    expect(call.ok).toBe(true);
+    expect(call.body.data.datasets.map((d: { id: string }) => d.id)).toEqual(["moby-bikes"]);
+    expect(call.body.data.skipped_malformed).toBe(1);
+    expect(call.body.data.total).toBe(2);
+    expect(call.body.truncated).toBe(false);
+  });
+
+  it("accepts a datastore page longer than an estimated total and marks a full page as possibly truncated", async () => {
+    const fetch = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"records":[{"a":1},{"a":2}],"total":1,"total_was_estimated":true}}' }]);
+    const call = await callTool(smartDublinModule, "smartdublin_query_datastore", { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577", limit: 2 }, fetch);
+    expect(call.ok).toBe(true);
+    expect(call.body.data).toMatchObject({ total: 1, total_is_estimate: true });
+    expect(call.body.truncated).toBe(true);
+  });
+
+  it("fails, rather than caching an empty page, when every dataset on a search page is malformed", async () => {
+    const result = { count: 1, results: [{ id: "broken", title: "Broken" }] };
+    const fetch = fakeFetch([{ match: /package_search/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike" }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it.each([
+    { estimated: "true", offset: 0, ok: true },
+    { estimated: "TRUE", offset: 50, ok: true },
+    { estimated: false, offset: 0, ok: false },
+    { estimated: false, offset: 50, ok: false }
+  ])("handles an empty datastore page under a total of 500: %j", async ({ estimated, offset, ok }) => {
+    const body = JSON.stringify({ success: true, result: { records: [], total: 500, total_was_estimated: estimated } });
+    const fetch = fakeFetch([{ match: /datastore_search/, body }]);
+    const ctx = createContext({ fetch });
+    const args = { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577", offset };
+    const call = await callTool(smartDublinModule, "smartdublin_query_datastore", args, ctx);
+    if (ok) {
+      expect(call.ok).toBe(true);
+      expect(call.body.data).toMatchObject({ records: [], total_is_estimate: true });
+      expect(call.body.truncated).toBe(false);
+      // An empty page under an estimate is never cached: the next call fetches again.
+      const again = await callTool(smartDublinModule, "smartdublin_query_datastore", args, ctx);
+      expect(again.body.cached).toBe(false);
+      expect(fetch.calls).toHaveLength(2);
+    } else {
+      expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+    }
+  });
+
+  it.each(["True", "TRUE", " true "])("reads a queryable flag of %j as true", async (active) => {
+    const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result: { id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", resources: [{ id: "r", datastore_active: active }] } }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
+    expect(call.body.data.resources).toEqual([expect.objectContaining({ id: "r", datastore: true })]);
+  });
+
+  it("fails when every dataset on a page of a larger result set is malformed", async () => {
+    const result = { count: 5, results: [{ id: "broken", title: "Broken" }] };
+    const fetch = fakeFetch([{ match: /package_search/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike" }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it.each([{ resources: "none" }, { resources: null }, { resources: [null, { format: "CSV" }] }])("rejects a dataset whose resource list is unusable: %j", async (fields) => {
+    const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result: { id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", ...fields } }) }]);
     const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
     expect(call.body.error.code).toBe("UPSTREAM_DOWN");
   });
