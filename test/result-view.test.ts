@@ -158,6 +158,8 @@ describe("DLR bring bank preview", () => {
     expect(failed.description).toContain("Check the council dataset");
     expect(failed.notices.join(" ")).not.toContain("different operation");
     expect(failed.provenance.councilDataset).toBe("https://data.gov.ie/dataset/bring-banks-dlr");
+    expect(failed.provenance.publisher).toBe("Dún Laoghaire-Rathdown County Council");
+    expect(failed.provenance.licence).toBe("CC BY 4.0");
     const other = buildResultView({ data: { records: [row] } }, { ...request, args: { resource_id: "another" } });
     expect(other.tables).toHaveLength(0);
     expect(other.provenance.url).toBeUndefined();

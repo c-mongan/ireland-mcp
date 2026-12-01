@@ -78,6 +78,8 @@ test("the recycling journey queries a bounded Sandyford page and keeps the citat
   await expect(result).toHaveAttribute("data-state", "error");
   expect(operations).toEqual(["smartdublin_query_datastore"]);
   await expect(councilLink).toHaveAttribute("href", "https://data.gov.ie/dataset/bring-banks-dlr");
+  await expect(result).toContainText("Dún Laoghaire-Rathdown County Council");
+  await expect(result).toContainText("CC BY 4.0");
   await expect(result.locator("table")).toHaveCount(0);
   await expect(result).not.toContainText("No matching rows");
 });

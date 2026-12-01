@@ -1,6 +1,8 @@
 const MAX_ROWS = 5;
 const MAX_TEXT = 300;
 const COUNCIL_DATASET = "https://data.gov.ie/dataset/bring-banks-dlr";
+const COUNCIL_PUBLISHER = "Dún Laoghaire-Rathdown County Council";
+const COUNCIL_LICENCE = "CC BY 4.0";
 export const BRING_BANKS_RESOURCE = "46f3a338-cbc9-4c1a-acc5-0d2271763ecd";
 export const isBringBanksQuery = (source, operation, args) => source === "smart-dublin" &&
   operation === "smartdublin_query_datastore" && args?.resource_id === BRING_BANKS_RESOURCE;
@@ -48,6 +50,8 @@ export function buildResultView(payload, { source, operation, args, dataset, isE
   const bringBanks = isBringBanksQuery(source, operation, args);
   if (bringBanks) {
     model.provenance.councilDataset = COUNCIL_DATASET;
+    model.provenance.publisher = COUNCIL_PUBLISHER;
+    model.provenance.licence = COUNCIL_LICENCE;
     if (isError) model.description = "No recycling data was available from this request. Check the council dataset below.";
   }
   if (isError) return model;

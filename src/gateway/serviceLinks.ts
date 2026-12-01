@@ -29,15 +29,16 @@ const OTHER_UTILITY = /\b(?:electricity|electric|gas|power[- ](?:cut|outage|fail
 
 function isWaterSupplyIssue(query: string): boolean {
   if (!WATER_ISSUE.test(query)) return false;
-  const subjectAt = query.search(WATER_SUBJECT);
+  const withoutStreetNames = query.replace(/\bwater (?:street|road|lane|avenue|place|drive|park|way|terrace|court)\b/g, "");
+  const subjectAt = withoutStreetNames.search(WATER_SUBJECT);
   if (subjectAt < 0) return false;
-  const utilityAt = query.search(OTHER_UTILITY);
+  const utilityAt = withoutStreetNames.search(OTHER_UTILITY);
   const localSupply = /\b(?:my|our) (?:water|tap)\b/.test(query)
     || /\b(?:the )?taps?\b/.test(query)
     || /\bno (?:running )?water\b/.test(query);
   if (WATER_HARD_DATA_TOPIC.test(query)) return false;
   if (WATER_DATA_LOCATION.test(query) && !localSupply) return false;
-  if (/\b(?:19|20)\d{2}\b/.test(query) && !localSupply) return false;
+  if (/\b(?:in|during|from|before|through) (?:19|20)\d{2}\b/.test(query) && !localSupply) return false;
   const namedSupply = /\bwater (?:outage|supply)\b/.test(query);
   return utilityAt < 0 || utilityAt >= subjectAt || localSupply || namedSupply;
 }

@@ -84,7 +84,7 @@ function malformedDatastore(portal: string): never {
   throw new ToolError("UPSTREAM_DOWN", `${portal} returned a malformed datastore response.`, { retryable: false });
 }
 
-function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string): DatastoreResult & { records: Array<Record<string, unknown>> } {
+function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, offset: number): DatastoreResult & { records: Array<Record<string, unknown>> } {
   const value = unwrap(body, portal);
   if (value === null || typeof value !== "object" || Array.isArray(value)) malformedDatastore(portal);
   if (value.total !== undefined && (!Number.isSafeInteger(value.total) || value.total < 0)) {
@@ -98,7 +98,8 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string): D
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  if (value.total !== undefined && value.records.length > value.total) {
+  if (value.total !== undefined && (offset + value.records.length > value.total
+    || (offset < value.total && value.records.length === 0))) {
     malformedDatastore(portal);
   }
   return { ...value, records: value.records };
@@ -264,9 +265,9 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       const url = `${api}/datastore_search?${params.toString()}`;
       const result = await ctx.cachedJson<CkanEnvelope<DatastoreResult>>(url, ttl, {
         label: portal,
-        validate: (body) => { unwrapDatastore(body, portal); }
+        validate: (body) => { unwrapDatastore(body, portal, offset); }
       });
-      const value = unwrapDatastore(result.value, portal);
+      const value = unwrapDatastore(result.value, portal, offset);
       const records = value.records;
       return envelope(info, {
         data: {
