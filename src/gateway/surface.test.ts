@@ -166,6 +166,18 @@ describe("meta tools", () => {
     } finally { await client.close(); }
   });
 
+  it("keeps dataset and handoff guidance when a catalogue text filter matches both", () => {
+    const card = sourceModules.find((module) => module.info.id === "cso")!.card;
+    const catalogue = catalogueOf([{ ...demoModule, card, summary: "Food alerts statistics" }], { text: "food alerts statistics" });
+    expect(catalogue).toMatchObject({
+      count: 1,
+      service_links: [{ id: "official-service:food-alerts" }]
+    });
+    expect(catalogue.next).toContain("ireland_describe");
+    expect(catalogue.next).toContain("then ireland_call");
+    expect(catalogue.next).toContain("Open the publisher link");
+  });
+
   it("does not confuse enforcement orders or electricity outages with service handoffs", () => {
     for (const text of ["FSAI enforcement orders", "electricity outage", "car recall"]) {
       expect(catalogueOf(appModules().modules, { text })).not.toHaveProperty("service_links");

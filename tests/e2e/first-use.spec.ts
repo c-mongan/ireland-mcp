@@ -37,11 +37,14 @@ test("the recycling journey queries a bounded Sandyford page and keeps the citat
   await page.setViewportSize({ width: 390, height: 844 });
   await mockPage(page);
   const resource = "46f3a338-cbc9-4c1a-acc5-0d2271763ecd";
+  const datastore = "https://data.smartdublin.ie/api/3/action/datastore_search";
+  const operations: string[] = [];
   let unavailable = false;
   await page.route(endpoint, async (route) => {
     const request = route.request().postDataJSON();
     if (request.params?.name !== "ireland_call") return route.fallback();
     const { source, operation, args } = request.params.arguments;
+    operations.push(operation);
     expect(source).toBe("smart-dublin");
     let data;
     if (operation === "smartdublin_get_dataset") {
@@ -53,7 +56,7 @@ test("the recycling journey queries a bounded Sandyford page and keeps the citat
       if (unavailable) return route.fulfill({ status: 503, body: "Offline" });
       data = { records: [{ centre: "Example road", area: "Sandyford", glass: "Yes" }], total: 1 };
     }
-    return route.fulfill({ json: { jsonrpc: "2.0", id: request.id, result: { structuredContent: { operation, data } } } });
+    return route.fulfill({ json: { jsonrpc: "2.0", id: request.id, result: { structuredContent: { operation, data, url: datastore, licence: "Publisher terms" } } } });
   });
   await page.goto("/#playground");
   await page.locator("#example-select").selectOption({ label: "Where can I recycle glass in Sandyford?" });
@@ -63,10 +66,17 @@ test("the recycling journey queries a bounded Sandyford page and keeps the citat
   await page.keyboard.press("Enter");
   await expect(result).toContainText("Example road");
   await expect(result).toContainText("2024-06-07");
+  expect(operations).toEqual(["smartdublin_query_datastore", "smartdublin_get_dataset"]);
+  await expect(result).toContainText("Publisher terms");
+  await expect(result.getByRole("link", { name: /open the source response/i })).toHaveAttribute("href", datastore);
+  const councilLink = result.getByRole("link", { name: "Open the council’s Bring Banks DLR dataset" });
+  await expect(councilLink).toHaveAttribute("href", "https://data.gov.ie/dataset/bring-banks-dlr");
+  operations.length = 0;
   unavailable = true;
   await run.click();
   await expect(result).toHaveAttribute("data-state", "error");
-  await expect(result.getByRole("link")).toHaveAttribute("href", "https://data.gov.ie/dataset/bring-banks-dlr");
+  expect(operations).toEqual(["smartdublin_query_datastore"]);
+  await expect(councilLink).toHaveAttribute("href", "https://data.gov.ie/dataset/bring-banks-dlr");
   await expect(result.locator("table")).toHaveCount(0);
   await expect(result).not.toContainText("No matching rows");
 });

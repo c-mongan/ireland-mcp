@@ -492,6 +492,7 @@ select { text-overflow: ellipsis; }
 .result-provenance dt { color: var(--muted); font-weight: 600; }
 .result-provenance dd { margin: 0; }
 .result-view > a { display: inline-flex; align-items: center; min-height: 44px; font-size: .85rem; font-weight: 600; }
+.result-view > a + a { margin-inline-start: .75rem; }
 .raw-response { margin-top: 1rem; border-top: 1px solid var(--line); }
 .raw-response > summary { min-height: 44px; align-content: center; padding-block: .75rem; color: var(--mint); cursor: pointer; font-size: .9rem; width: fit-content; font-weight: 650; }
 .raw-response[open] > summary { margin-bottom: .5rem; }

@@ -248,6 +248,9 @@ export function catalogueOf(modules: SourceModule[], args: CatalogueArgs = {}) {
   const links = args.text && !args.domain && !filter.topic && !filter.geo_level && !filter.join_key && filter.has_time_series === undefined
     ? serviceLinksFor(args.text) : [];
   const count = domains.reduce((n, d) => n + d.sources.length, 0);
+  const guidance = [];
+  if (count > 0) guidance.push("ireland_describe(source) for the full card, ireland_describe(source, operation) for arguments, then ireland_call. A source-level card can be broader than an operation's; only matching operations are listed.");
+  if (links.length) guidance.push("Open the publisher link. Ireland MCP does not verify incident or recall status.");
   return {
     filters: {
       ...(args.domain ? { domain: args.domain } : {}),
@@ -260,11 +263,7 @@ export function catalogueOf(modules: SourceModule[], args: CatalogueArgs = {}) {
     count,
     domains,
     ...(links.length ? { service_links: links } : {}),
-    next: links.length
-      ? "Open the publisher link. Ireland MCP does not verify incident or recall status."
-      : count > 0
-        ? "ireland_describe(source) for the full card, ireland_describe(source, operation) for arguments, then ireland_call. A source-level card can be broader than an operation's; only matching operations are listed."
-        : "Nothing matched. Drop a filter, try a related topic, or use search for keywords."
+    next: guidance.join(" ") || "Nothing matched. Drop a filter, try a related topic, or use search for keywords."
   };
 }
 

@@ -626,14 +626,16 @@ $("playground-form").addEventListener("submit", async (event) => {
   analytics.capture("ireland_query_started", { source, operation });
   let outcome = "error";
   try {
-    const metadata = bringBanks && rpc("tools/call", { name: "ireland_call", arguments: { source, operation: "smartdublin_get_dataset", args: { id: "bring-banks-dlr" }, max_tokens: 2000 } }, { timeoutMs: 5000, retry: false })
-      .then((response) => response?.isError ? undefined : decodeToolPayload(response)).catch(() => undefined);
     const result = await rpc("tools/call", { name: "ireland_call", arguments: { source, operation, args, limit: 5, max_tokens: 1400 } });
     outcome = result?.isError ? "error" : "ok";
     output.textContent = payloadFromToolResult(result);
     output.classList.toggle("error", Boolean(result?.isError));
     displayedRequest = { source, operation };
-    renderResultView($("pg-result"), buildResultView(decodeToolPayload(result), { source, operation, args, dataset: result?.isError ? undefined : await metadata, isError: Boolean(result?.isError) }));
+    const dataset = bringBanks && !result?.isError
+      ? await rpc("tools/call", { name: "ireland_call", arguments: { source, operation: "smartdublin_get_dataset", args: { id: "bring-banks-dlr" }, max_tokens: 2000 } }, { timeoutMs: 5000, retry: false })
+        .then((response) => response?.isError ? undefined : decodeToolPayload(response)).catch(() => undefined)
+      : undefined;
+    renderResultView($("pg-result"), buildResultView(decodeToolPayload(result), { source, operation, args, dataset, isError: Boolean(result?.isError) }));
     $("pg-result").dataset.state = result?.isError ? "error" : "success";
     $("pg-raw-details").open = Boolean(result?.isError);
     status.textContent = result?.isError ? "Query failed. The source returned an error." : `Response received · ${new Intl.NumberFormat("en-IE").format(Math.round(performance.now() - started))} ms`;
