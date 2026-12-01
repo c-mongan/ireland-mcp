@@ -1,5 +1,24 @@
 import { ToolError } from "./errors.js";
 
+const WATER_ISSUE = new RegExp(`\\b(?:${[
+  "outages?",
+  "interruptions?",
+  "interrupted",
+  "disruptions?",
+  "disrupted",
+  "supply (?:issues?|updates?|problems?)",
+  "no (?:running )?water",
+  "without (?:running )?water",
+  "no supply",
+  "water off",
+  "water cuts?",
+  "(?:is|was|has been|been) off",
+  "(?:cut|shut) off",
+  "(?:is |was )?(?:unavailable|not working|not running|not flowing|stopped)",
+  "pressure (?:is )?low",
+  "low pressure"
+].join("|")})\\b`);
+
 interface ServiceLink {
   id: string;
   task: string;
@@ -30,7 +49,7 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
   },
   {
     reviewed: true,
-    matches: q => /\b(water|uisce eireann)\b/.test(q) && /\b(outages?|interruptions?|interrupted|disruptions?|disrupted|supply (?:issues?|updates?)|no water|water off|water cut(?:s)?|cut off|low pressure)\b/.test(q),
+    matches: q => /\b(water|uisce eireann)\b/.test(q) && WATER_ISSUE.test(q),
     link: {
       id: "official-service:water-supply",
       task: "Check Uisce Éireann supply updates",

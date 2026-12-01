@@ -150,7 +150,10 @@ describe("meta tools", () => {
   it.each([
     ["Has a food product been recalled?", "Food Safety Authority of Ireland", "https://www.fsai.ie/news-and-alerts/food-alerts", "recall status"],
     ["Is there a water outage near me?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
-    ["Has the water supply been cut off at 12 Example Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"]
+    ["Has the water supply been cut off at 12 Example Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water is off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["I have no running water at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water was shut off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"]
   ])("returns an official handoff offline for %s", async (query, publisher, url, limit) => {
     let requests = 0;
     const client = await connectClient(createAppServer(createContext({ fetch: async () => { requests++; throw Error("offline"); } })));
