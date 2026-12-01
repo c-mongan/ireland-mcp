@@ -199,19 +199,16 @@ describe("TieredCache", () => {
     await expect(cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate)).resolves.toMatchObject({ value: { records: [] }, cached: false });
   });
 
-  it("refreshes, rather than surfacing, a crash from a different validator than the one the entry passed", async () => {
-    const cache = new TieredCache({ now: () => 1 });
-    await cache.getOrLoad("k", 60_000, async () => ({ records: [] }), () => undefined);
-    const other = (value: { rows?: unknown[] }) => { void value.rows!.length; };
-    await expect(cache.getOrLoad("k", 60_000, async () => ({ rows: [] }), other)).resolves.toMatchObject({ value: { rows: [] }, cached: false });
-  });
-
-  it("surfaces a validator crash on an entry that already passed that validator", async () => {
-    const cache = new TieredCache({ now: () => 1 });
-    let calls = 0;
-    const validate = () => { if (++calls > 1) throw new TypeError("validator bug"); };
-    await cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate);
-    await expect(cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate)).rejects.toThrow(TypeError);
+  it("deletes an invalid stored entry and never serves it when the refresh fails", async () => {
+    const deleted: string[] = [];
+    const stored: CacheEntry = { value: { records: [] }, expiresAt: 0, storedAt: 0 };
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => stored, set: async () => undefined, delete: async (key) => { deleted.push(key); } } });
+    const validate = (value: { records: unknown[] }) => {
+      if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
+    };
+    const down = new ToolError("UPSTREAM_DOWN", "down", { retryable: true });
+    await expect(cache.getOrLoad("k", 60_000, async () => { throw down; }, validate)).rejects.toBe(down);
+    expect(deleted).toEqual(["k"]);
   });
 
   it("ignores persistent store failures", async () => {

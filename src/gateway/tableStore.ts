@@ -29,6 +29,10 @@ export class TableStore implements PersistentStore {
       storedAt: entry.storedAt
     });
   }
+
+  async delete(key: string): Promise<void> {
+    await this.client.deleteEntity("c", hashKey(key)).catch(() => undefined);
+  }
 }
 
 /** Uses managed identity against the Functions storage account when it is configured. */
@@ -66,6 +70,10 @@ class LazyTableStore implements PersistentStore {
 
   async set(key: string, entry: CacheEntry): Promise<void> {
     return (await this.resolve()).set(key, entry);
+  }
+
+  async delete(key: string): Promise<void> {
+    return (await this.resolve()).delete(key);
   }
 }
 

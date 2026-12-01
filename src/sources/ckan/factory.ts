@@ -99,15 +99,14 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, of
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  // CKAN may estimate totals on large tables (total_was_estimated); only an exact total bounds the page.
+  // CKAN may estimate totals on large tables (total_was_estimated), so more rows than an estimate is fine;
+  // an empty page below the (estimated) total is still contradictory.
   const estimated = value.total_was_estimated === true;
-  if (value.total !== undefined && !estimated
-    && ((value.records.length > 0 && offset + value.records.length > value.total)
+  if (value.total !== undefined
+    && ((!estimated && value.records.length > 0 && offset + value.records.length > value.total)
       || (offset < value.total && value.records.length === 0))) {
     malformedDatastore(portal);
   }
-  // An empty first page means nothing matched, whatever the estimate said.
-  if (estimated && offset === 0 && value.records.length === 0) return { ...value, total: 0, records: value.records };
   return { ...value, records: value.records };
 }
 
@@ -178,9 +177,8 @@ function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPa
       if (!(error instanceof ToolError)) throw error;
     }
   }
-  // When the whole result set is malformed it is not an empty result and must not be cached as one; a
-  // fully malformed page of a larger result set is returned empty, with the skip count and truncation.
-  if (value.results.length > 0 && results.length === 0 && value.results.length >= value.count) malformedCkan(portal);
+  // A page where nothing survives is not an empty result and must not be cached as one.
+  if (value.results.length > 0 && results.length === 0) malformedCkan(portal);
   return { ...value, results, ...(results.length < value.results.length ? { skipped: value.results.length - results.length } : {}) };
 }
 
@@ -317,7 +315,6 @@ export function createCkanModule(config: CkanConfig): SourceModule {
         url,
         cached: result.cached,
         stale: result.stale,
-        // An estimated total cannot prove the page is complete; a full page may have more rows.
         // An estimated total cannot bound the page, so only a full page signals more rows.
         truncated: value.total_was_estimated === true ? records.length >= limit : (value.total ?? 0) > offset + records.length
       });
