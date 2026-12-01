@@ -155,6 +155,18 @@ describe("CKAN modules", () => {
     expect(call.body.error.code).toBe("UPSTREAM_DOWN");
   });
 
+  it("accepts an exhausted datastore page beyond the matching total", async () => {
+    const fetch = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"total":2,"records":[]}}' }]);
+    const call = await callTool(
+      smartDublinModule,
+      "smartdublin_query_datastore",
+      { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577", offset: 50 },
+      fetch
+    );
+    expect(call.ok).toBe(true);
+    expect(call.body.data).toMatchObject({ total: 2, records: [] });
+  });
+
   it("participates in cross-source search and fetch", async () => {
     const ctx = createContext({ fetch: fakeFetch(routes) });
     const hits = await smartDublinModule.search!("bike", 2, ctx);

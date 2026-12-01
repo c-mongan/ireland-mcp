@@ -98,7 +98,7 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, of
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  if (value.total !== undefined && (offset + value.records.length > value.total
+  if (value.total !== undefined && ((value.records.length > 0 && offset + value.records.length > value.total)
     || (offset < value.total && value.records.length === 0))) {
     malformedDatastore(portal);
   }
