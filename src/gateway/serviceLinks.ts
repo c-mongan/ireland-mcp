@@ -16,27 +16,30 @@ const WATER_ISSUE = new RegExp(`\\b(?:${[
   "(?:cut|shut)[ -]+off",
   "(?:gone|turned|went) off",
   "(?:cutoff|shutoff)",
-  "(?:is |was )?(?:unavailable|not available|not working|not running|not flowing|not on|stopped)",
+  "(?:is |was )?(?:unavailable|not available|not working|not (?:been )?running|not flowing|not on|stopped)",
   "taps? (?:(?:is|are|was|were|has been|have been|has run|have run|runs?|ran) )?dry",
-  "dry taps?",
+  "dry[- ]taps?",
   "pressure (?:is )?low",
   "low pressure"
 ].join("|")})\\b`);
 const WATER_SUBJECT = /\b(?:water|taps?|uisce eireann)\b/;
-const WATER_DATA_TOPIC = /\b(?:water (?:quality|monitoring|treatment|plant|works|levels?|pollution)|monitoring station|historical|history|archive|datasets?|statistics?|(?:outage )?records?)\b/;
-const OTHER_UTILITY = /\b(?:electricity|electric|power|gas)\b/;
+const WATER_HARD_DATA_TOPIC = /\b(?:monitoring station|water (?:quality|monitoring|levels?|pollution)|historical|history|archive|datasets?|statistics?|(?:outage )?records?)\b/;
+const WATER_DATA_LOCATION = /\bwater (?:treatment|plant|works|pump)\b/;
+const OTHER_UTILITY = /\b(?:electricity|electric|gas|power[- ](?:cut|outage|failure|supply)|power (?:is|was) off)\b/;
 
 function isWaterSupplyIssue(query: string): boolean {
   if (!WATER_ISSUE.test(query)) return false;
   const subjectAt = query.search(WATER_SUBJECT);
   if (subjectAt < 0) return false;
   const utilityAt = query.search(OTHER_UTILITY);
-  const explicitSupply = /\b(?:my|our) (?:water|tap)\b/.test(query) || /\b(?:the )?taps?\b/.test(query)
-    || /\bwater (?:outage|supply)\b/.test(query)
+  const localSupply = /\b(?:my|our) (?:water|tap)\b/.test(query)
+    || /\b(?:the )?taps?\b/.test(query)
     || /\bno (?:running )?water\b/.test(query);
-  const historicalYear = /\b(?:19|20)\d{2}\b/.test(query) && !explicitSupply;
-  if (WATER_DATA_TOPIC.test(query) || historicalYear) return false;
-  return utilityAt < 0 || utilityAt >= subjectAt || explicitSupply;
+  if (WATER_HARD_DATA_TOPIC.test(query)) return false;
+  if (WATER_DATA_LOCATION.test(query) && !localSupply) return false;
+  if (/\b(?:19|20)\d{2}\b/.test(query) && !localSupply) return false;
+  const namedSupply = /\bwater (?:outage|supply)\b/.test(query);
+  return utilityAt < 0 || utilityAt >= subjectAt || localSupply || namedSupply;
 }
 
 interface ServiceLink {

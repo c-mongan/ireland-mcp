@@ -133,11 +133,12 @@ function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPac
   return value;
 }
 
-function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string): { count: number; results: CkanPackage[] } {
+function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string, rows?: number): { count: number; results: CkanPackage[] } {
   const value = unwrap(body, portal);
   if (value === null || typeof value !== "object" || Array.isArray(value)
     || !Number.isSafeInteger(value.count) || value.count < 0
-    || !Array.isArray(value.results) || value.results.length > value.count) {
+    || !Array.isArray(value.results) || value.results.length > value.count
+    || (rows !== undefined && rows > 0 && value.count > 0 && value.results.length === 0)) {
     malformedCkan(portal);
   }
   for (const entry of value.results) {
@@ -172,11 +173,12 @@ export function createCkanModule(config: CkanConfig): SourceModule {
 
   async function packageSearch(ctx: ToolContext, params: Record<string, string>) {
     const url = `${api}/package_search?${new URLSearchParams(params).toString()}`;
+    const rows = params.rows === undefined ? undefined : Number(params.rows);
     const result = await ctx.cachedJson<CkanEnvelope<{ count: number; results: CkanPackage[] }>>(url, ttl, {
       label: portal,
-      validate: (body) => { unwrapPackageSearch(body, portal); }
+      validate: (body) => { unwrapPackageSearch(body, portal, rows); }
     });
-    return { url, value: unwrapPackageSearch(result.value, portal), cached: result.cached, stale: result.stale };
+    return { url, value: unwrapPackageSearch(result.value, portal, rows), cached: result.cached, stale: result.stale };
   }
 
   async function packageShow(ctx: ToolContext, id: string) {

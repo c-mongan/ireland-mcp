@@ -135,6 +135,12 @@ describe("CKAN modules", () => {
     expect(call.body.error.code).toBe("UPSTREAM_DOWN");
   });
 
+  it("rejects an empty first package search page with a positive count", async () => {
+    const fetch = fakeFetch([{ match: /package_search/, body: '{"success":true,"result":{"count":1,"results":[]}}' }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike", limit: 1 }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
   it("participates in cross-source search and fetch", async () => {
     const ctx = createContext({ fetch: fakeFetch(routes) });
     const hits = await smartDublinModule.search!("bike", 2, ctx);
