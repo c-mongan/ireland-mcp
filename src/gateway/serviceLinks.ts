@@ -26,10 +26,11 @@ const WATER_SUBJECT = /\b(?:water|taps?|uisce eireann)\b/;
 const WATER_HARD_DATA_TOPIC = /\b(?:monitoring station|water (?:quality|monitoring|levels?|pollution)|historical|history|archive|datasets?|statistics?|(?:outage )?records?)\b/;
 const WATER_DATA_LOCATION = /\bwater (?:treatment|plant|works|pump)\b/;
 const OTHER_UTILITY = /\b(?:electricity|electric|gas|power[- ](?:cut|outage|failure|supply)|power (?:is|was) off)\b/;
+const WATER_STREET_NAME = /\bwater (?:street|st\.?|road|rd\.?|lane|ln\.?|avenue|ave\.?|place|pl\.?|drive|dr\.?|park|way|terrace|court)\b/g;
 
 function isWaterSupplyIssue(query: string): boolean {
   if (!WATER_ISSUE.test(query)) return false;
-  const withoutStreetNames = query.replace(/\bwater (?:street|road|lane|avenue|place|drive|park|way|terrace|court)\b/g, "");
+  const withoutStreetNames = query.replace(WATER_STREET_NAME, "");
   const subjectAt = withoutStreetNames.search(WATER_SUBJECT);
   if (subjectAt < 0) return false;
   const utilityAt = withoutStreetNames.search(OTHER_UTILITY);
@@ -38,8 +39,12 @@ function isWaterSupplyIssue(query: string): boolean {
     || /\bno (?:running )?water\b/.test(query);
   if (WATER_HARD_DATA_TOPIC.test(query)) return false;
   if (WATER_DATA_LOCATION.test(query) && !localSupply) return false;
-  const historicalDate = /\b(?:in|during|from|before|through) (?:19|20)\d{2}\b/.test(query);
-  const yearAddress = /\b(?:in|during|from|before|through) (?:19|20)\d{2} (?:[a-z'-]+ ){0,4}(?:street|road|lane|avenue|place|drive|park|way|terrace|court)\b/.test(query);
+  const historicalMatch = query.match(/\b(?:in|during|from|before|through) (?:19|20)\d{2}\b\s*(.*)/);
+  const historicalDate = Boolean(historicalMatch);
+  const afterYear = historicalMatch?.[1] ?? "";
+  const yearAddress = Boolean(historicalMatch
+    && !/^(?:on|at|near|in|around)\b/.test(afterYear)
+    && /^(?:[a-z'-]+ ){0,4}(?:street|st\.?|road|rd\.?|lane|ln\.?|avenue|ave\.?|place|pl\.?|drive|dr\.?|park|way|terrace|court)\b/.test(afterYear));
   if (historicalDate && !yearAddress && !localSupply) return false;
   const namedSupply = /\bwater (?:outage|supply)\b/.test(query);
   return utilityAt < 0 || utilityAt >= subjectAt || localSupply || namedSupply;

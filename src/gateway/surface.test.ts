@@ -163,6 +163,7 @@ describe("meta tools", () => {
     ["Is there a water outage today, 1 December 2026, near 12 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["Is the water off at 2026 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["Is the water off today in 2026 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Is the water off today in 2026 Sample Rd.?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["I have no running water at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["My water was shut off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"]
   ])("returns an official handoff offline for %s", async (query, publisher, url, limit) => {
@@ -194,7 +195,7 @@ describe("meta tools", () => {
   });
 
   it("does not confuse enforcement orders or electricity outages with service handoffs", () => {
-    for (const text of ["FSAI enforcement orders", "electricity outage", "car recall", "Was the water quality monitoring station shut off in 2024?", "Was the electricity shut off at the water treatment plant?", "Historical water outage records in Dublin in 2024", "Was there a water outage in Dublin in 2024?", "Water supply interruptions in Dublin in 2024", "At the water pump, was the electricity shut off?", "On Water Street, is the gas supply cut off?"]) {
+    for (const text of ["FSAI enforcement orders", "electricity outage", "car recall", "Was the water quality monitoring station shut off in 2024?", "Was the electricity shut off at the water treatment plant?", "Historical water outage records in Dublin in 2024", "Was there a water outage in Dublin in 2024?", "Water supply interruptions in Dublin in 2024", "At the water pump, was the electricity shut off?", "On Water Street, is the gas supply cut off?", "On Water Rd., is the gas supply cut off?", "Was there a water outage in 2024 on Sample Road?"]) {
       expect(catalogueOf(appModules().modules, { text })).not.toHaveProperty("service_links");
     }
   });
