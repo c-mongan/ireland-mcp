@@ -63,8 +63,18 @@ interface DatastoreResult {
 const DATASET_ID = /^[a-z0-9][a-z0-9_-]{1,99}$/;
 const RESOURCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function malformedCkan(portal: string): never {
+  throw new ToolError("UPSTREAM_DOWN", `${portal} returned a malformed CKAN response.`, { retryable: false });
+}
+
 function unwrap<T>(body: CkanEnvelope<T>, portal: string): T {
-  if (body.success && body.result !== undefined) return body.result;
+  if (body === null || typeof body !== "object" || Array.isArray(body) || typeof body.success !== "boolean") {
+    malformedCkan(portal);
+  }
+  if (body.success) {
+    if (body.result === undefined || body.result === null) malformedCkan(portal);
+    return body.result;
+  }
   const message = body.error?.message ?? "unknown error";
   if (body.error?.__type?.includes("Not Found")) throw new ToolError("NOT_FOUND", `${portal}: ${message}`);
   throw new ToolError("BAD_ARGS", `${portal} rejected the request: ${message}`.slice(0, 300));

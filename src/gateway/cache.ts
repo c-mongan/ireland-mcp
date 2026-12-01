@@ -52,12 +52,12 @@ export class TieredCache {
     this.now = options.now ?? Date.now;
   }
 
-  async getOrLoad<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<CacheResult<T>> {
+  async getOrLoad<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: (value: T) => void): Promise<CacheResult<T>> {
     const pending = this.inflight.get(key) as Promise<CacheResult<T>> | undefined;
     if (pending) return { ...await pending, cached: true };
 
     // Share the complete refresh outcome, including stale fallback and persistence.
-    const refresh = this.lookupAndRefresh(key, ttlMs, loader);
+    const refresh = this.lookupAndRefresh(key, ttlMs, loader, validate);
     this.inflight.set(key, refresh);
     try {
       return await refresh;
@@ -66,17 +66,27 @@ export class TieredCache {
     }
   }
 
-  private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<CacheResult<T>> {
-    const existing = await this.lookup(key);
+  private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: (value: T) => void): Promise<CacheResult<T>> {
+    let existing = await this.lookup(key);
+    if (existing && validate) {
+      try {
+        validate(existing.value as T);
+      } catch (error) {
+        if (!(error instanceof ToolError)) throw error;
+        this.memory.delete(key);
+        existing = undefined;
+      }
+    }
     if (existing && existing.expiresAt > this.now()) {
       return { value: existing.value as T, cached: true, stale: false };
     }
-    return this.refresh(key, ttlMs, loader, existing);
+    return this.refresh(key, ttlMs, loader, existing, validate);
   }
 
-  private async refresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, existing?: CacheEntry): Promise<CacheResult<T>> {
+  private async refresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, existing?: CacheEntry, validate?: (value: T) => void): Promise<CacheResult<T>> {
     try {
       const value = await loader();
+      validate?.(value);
       const now = this.now();
       const entry: CacheEntry = { value, expiresAt: now + ttlMs, storedAt: now };
       this.memory.set(key, entry);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, type Route } from "../../../test/helpers/fakeFetch.js";
 import { callTool, fixturePath } from "../../../test/helpers/callTool.js";
+import { TieredCache } from "../../gateway/cache.js";
 import { createContext } from "../../gateway/context.js";
 import { dataGovIeModule } from "../data-gov-ie/index.js";
 import { smartDublinModule } from "../smart-dublin/index.js";
@@ -51,8 +52,12 @@ describe("CKAN modules", () => {
     expect(decodeURIComponent(fetch.calls[0]!.url)).toContain('filters={"Time":"2026-01-01T00:00:00"}');
   });
 
-  it("rejects a CKAN success body without datastore records", async () => {
-    const malformed = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"total":0}}' }]);
+  it.each([
+    '{"success":true}',
+    '{"success":true,"result":{"total":0}}',
+    '{"success":"false","result":{"records":[],"total":0}}'
+  ])("rejects a malformed CKAN success body: %s", async (payload) => {
+    const malformed = fakeFetch([{ match: /datastore_search/, body: payload }]);
     const { body } = await callTool(
       smartDublinModule,
       "smartdublin_query_datastore",
@@ -60,7 +65,24 @@ describe("CKAN modules", () => {
       malformed
     );
     expect(body.error).toMatchObject({ code: "UPSTREAM_DOWN" });
-    expect(body.error.message).toContain("malformed datastore");
+    expect(body.error.message).toMatch(/malformed (?:CKAN|datastore)/);
+  });
+
+  it("refreshes a fresh malformed datastore entry from an older cache", async () => {
+    const resourceId = "330d9b75-0e85-4c95-b948-58b86acaa577";
+    const url = `https://data.smartdublin.ie/api/3/action/datastore_search?resource_id=${resourceId}&limit=50&offset=0`;
+    const cache = new TieredCache({ now: () => 0 });
+    await cache.getOrLoad(`GET ${url} `, 60_000, async () => ({ success: true, result: { total: 0 } }));
+    const fetch = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"records":[],"total":0}}' }]);
+    const result = await callTool(
+      smartDublinModule,
+      "smartdublin_query_datastore",
+      { resource_id: resourceId },
+      createContext({ cache, fetch })
+    );
+    expect(result.ok).toBe(true);
+    expect(result.body.data).toMatchObject({ records: [], total: 0 });
+    expect(fetch.calls).toHaveLength(1);
   });
 
   it("participates in cross-source search and fetch", async () => {

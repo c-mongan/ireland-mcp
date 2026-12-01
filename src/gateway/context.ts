@@ -44,20 +44,16 @@ export function createContext(options: ContextOptions = {}): ToolContext {
       const { validate, ...httpOpts } = opts ?? {};
       return traced(url, () =>
         cache.getOrLoad<T>(keyFor(url, opts), ttlMs, async () => {
-          const value = await http.json<T>(url, httpOpts);
-          validate?.(value);
-          return value;
-        })
+          return http.json<T>(url, httpOpts);
+        }, validate)
       );
     },
     cachedText: (url: string, ttlMs: number, opts?: CachedTextOptions) => {
       const { validate, ...httpOpts } = opts ?? {};
       return traced(url, () =>
         cache.getOrLoad<string>(keyFor(url, opts), ttlMs, async () => {
-          const value = await http.text(url, httpOpts);
-          validate?.(value);
-          return value;
-        })
+          return http.text(url, httpOpts);
+        }, validate)
       );
     }
   };

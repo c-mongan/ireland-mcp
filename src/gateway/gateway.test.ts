@@ -165,6 +165,21 @@ describe("TieredCache", () => {
     expect(data.get("new")?.value).toBe("n");
   });
 
+  it("revalidates fresh cache hits before returning them", async () => {
+    const cache = new TieredCache({ now: () => 1 });
+    await cache.getOrLoad("k", 60_000, async () => ({ records: [] }));
+    const validate = (value: { records: unknown[] }) => {
+      if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
+    };
+    const loader = vi.fn(async () => ({ records: [{}] }));
+    await expect(cache.getOrLoad("k", 60_000, loader, validate)).resolves.toMatchObject({
+      value: { records: [{}] },
+      cached: false,
+      stale: false
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores persistent store failures", async () => {
     const store: PersistentStore = {
       get: async () => Promise.reject(new Error("down")),

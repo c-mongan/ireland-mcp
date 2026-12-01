@@ -18,6 +18,7 @@ const WATER_ISSUE = new RegExp(`\\b(?:${[
   "pressure (?:is )?low",
   "low pressure"
 ].join("|")})\\b`);
+const WATER_DATA_TOPIC = /\b(?:quality|monitoring|measurements?|readings?|samples?|statistics?|datasets?|pollution|levels?)\b/;
 
 interface ServiceLink {
   id: string;
@@ -49,7 +50,7 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
   },
   {
     reviewed: true,
-    matches: q => /\b(water|uisce eireann)\b/.test(q) && WATER_ISSUE.test(q),
+    matches: q => !WATER_DATA_TOPIC.test(q) && /\b(water|uisce eireann)\b/.test(q) && WATER_ISSUE.test(q),
     link: {
       id: "official-service:water-supply",
       task: "Check Uisce Éireann supply updates",
@@ -64,7 +65,7 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
 ];
 
 export function serviceLinksFor(query?: string, records = serviceRecords) {
-  const normalised = query?.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const normalised = query?.normalize("NFD").replace(/\p{M}/gu, "").replace(/[’']s\b/g, " is").toLowerCase();
   const matches = normalised === undefined ? records : records.filter(record => record.matches(normalised));
   const links = matches.filter(record => record.reviewed).map(record => record.link);
   if (query && matches.length && !links.length) throw new ToolError("NOT_FOUND", "The official service link is pending review.", {
