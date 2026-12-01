@@ -36,6 +36,15 @@ function councilDataset(dataset) {
   return record(dataset?.data) && dataset.data.id === "bring-banks-dlr" ? dataset.data : undefined;
 }
 
+/** Publisher and licence reported by the council dataset metadata, when present. */
+export function councilProvenance(dataset) {
+  const datasetData = councilDataset(dataset);
+  return {
+    ...(typeof datasetData?.publisher === "string" ? { publisher: text(datasetData.publisher) } : {}),
+    ...(typeof datasetData?.licence === "string" ? { licence: text(datasetData.licence) } : {})
+  };
+}
+
 /**
  * The council CSV date notice, plus a stale-metadata notice when relevant. A lookup that failed, timed out
  * or returned no matching resource says so, rather than implying the council omitted the date.
@@ -92,9 +101,7 @@ export function buildResultView(payload, { source, operation, args, dataset, dat
 
   const key = `${source}/${operation}`;
   if (bringBanks) {
-    const datasetData = councilDataset(dataset);
-    if (typeof datasetData?.publisher === "string") model.provenance.publisher = text(datasetData.publisher);
-    if (typeof datasetData?.licence === "string") model.provenance.licence = text(datasetData.licence);
+    Object.assign(model.provenance, councilProvenance(dataset));
     const [csvDate, ...csvExtra] = csvDateNotices(dataset, { pending: datasetPending });
     model.csvNotice = model.notices.push(csvDate) - 1;
     model.notices.push(...csvExtra);
@@ -211,8 +218,9 @@ export function renderResultView(container, model) {
     table.append(head, body); scroll.append(table); container.append(scroll);
   }
   const provenance = element("dl", undefined, "result-provenance");
-  for (const [label, value] of [["Publisher", model.provenance.publisher], ["Licence", model.provenance.licence], ["Retrieved", model.provenance.retrieved]]) {
-    const group = element("div"); group.append(element("dt", label), element("dd", value)); provenance.append(group);
+  for (const [label, value, key] of [["Publisher", model.provenance.publisher, "publisher"], ["Licence", model.provenance.licence, "licence"], ["Retrieved", model.provenance.retrieved, "retrieved"]]) {
+    const detail = element("dd", value); detail.dataset.provenance = key;
+    const group = element("div"); group.append(element("dt", label), detail); provenance.append(group);
   }
   container.append(provenance);
   const { url, councilDataset } = model.provenance;

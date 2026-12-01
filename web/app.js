@@ -1,7 +1,7 @@
 import { initIrelandCube } from "./ireland-cube.js?v=20261013-redesign-v2";
 import { initDemoPlayer } from "./demo-player.js?v=20261013-preview";
 import { createAnalytics } from "./analytics.js?v=20261201-council-action";
-import { BRING_BANKS_RESOURCE, buildResultView, csvDateNotices, decodeToolPayload, isBringBanksQuery, renderResultView } from "./result-view.js?v=20261201-bring-banks-r6";
+import { BRING_BANKS_RESOURCE, buildResultView, councilProvenance, csvDateNotices, decodeToolPayload, isBringBanksQuery, renderResultView } from "./result-view.js?v=20261201-bring-banks-r7";
 
 const MCP_URL = "https://mcp.irishopendata.ie/mcp";
 const STATUS_URL = "https://raw.githubusercontent.com/c-mongan/ireland-mcp/status/status/status.json";
@@ -655,6 +655,10 @@ $("playground-form").addEventListener("submit", async (event) => {
           if (token !== queryToken || !notice) return;
           const [csvDate, ...extra] = csvDateNotices(dataset);
           notice.textContent = csvDate;
+          for (const [key, value] of Object.entries(councilProvenance(dataset))) {
+            const detail = $("pg-result").querySelector(`[data-provenance="${key}"]`);
+            if (detail) detail.textContent = value;
+          }
           notice.after(...extra.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
         });
     }

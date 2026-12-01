@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The browser preview module uses plain JavaScript.
-import { buildResultView, csvDateNotices, decodeToolPayload, safeSourceUrl } from "../web/result-view.js";
+import { buildResultView, councilProvenance, csvDateNotices, decodeToolPayload, safeSourceUrl } from "../web/result-view.js";
 
 const metadata = { source: "CSO", url: "https://data.cso.ie/table/RIQ02", licence: "CC BY 4.0", retrieved_at: "2025-12-01T12:30:00Z" };
 const view = (source: string, operation: string, data: unknown, extra = {}) => buildResultView({ ...metadata, data, ...extra }, { source, operation });
@@ -178,6 +178,11 @@ describe("DLR bring bank preview", () => {
     }
     expect(csvDateNotices({ stale: true, data: { id: "bring-banks-dlr", resources: [{ id: resource, last_modified: "2025-01-28" }] } }))
       .toEqual([expect.stringContaining("2025-01-28"), expect.stringContaining("stale")]);
+  });
+
+  it("takes publisher and licence from late council metadata for the in-place update", () => {
+    expect(councilProvenance({ data: { id: "bring-banks-dlr", publisher: "DLR", licence: "CC BY-SA 4.0" } })).toEqual({ publisher: "DLR", licence: "CC BY-SA 4.0" });
+    expect(councilProvenance(undefined)).toEqual({});
   });
 
   it("explains rows that arrive with unexpected columns", () => {

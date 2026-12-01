@@ -93,6 +93,27 @@ describe("cross-source tools", () => {
     }
   });
 
+  it("search sanitises an outage question that no handoff matched", async () => {
+    const seen: string[] = [];
+    const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };
+    const { body } = await call(crossSourceTools([recording]), "search", { query: "Water outage statistics for D02 X285 near Mary's house" }, ctx);
+    expect(seen).toEqual(["water outage statistics"]);
+    expect(body.results).toEqual([]);
+  });
+
+  it("search reports no searchable sources rather than an empty list when a research query has no link", async () => {
+    const mutable = (await import("../gateway/serviceLinks.js")).serviceRecords as unknown as Array<{ reviewed: boolean }>;
+    const original = mutable.map((record) => record.reviewed);
+    try {
+      for (const record of mutable) record.reviewed = false;
+      const { ok, body } = await call(crossSourceTools([]), "search", { query: "food recall statistics" }, ctx);
+      expect(ok).toBe(false);
+      expect(body.error.message).toContain("No searchable sources");
+    } finally {
+      mutable.forEach((record, i) => { record.reviewed = original[i]!; });
+    }
+  });
+
   it("search forwards an unrelated query unchanged", async () => {
     const seen: string[] = [];
     const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };

@@ -23,10 +23,12 @@ const WATER_ISSUE = new RegExp(`\\b(?:${[
   "low pressure"
 ].join("|")})\\b`);
 const WATER_SUBJECT = /\b(?:water|taps?|uisce eireann)\b/;
+// One street-suffix list for every address check, so "2024 Sample Close" reads like "2024 Sample Road".
+const STREET_SUFFIX = "street|st|road|rd|lane|ln|avenue|ave|place|pl|drive|dr|park|way|terrace|court|close|crescent|grove|square|gardens|estate|mews|row|hill|quay|green|walk|heights|view";
 const WATER_HARD_DATA_TOPIC = /\b(?:monitoring station|water (?:quality|monitoring|levels?|pollution)|historical|history|archive|datasets?|statistics?|(?:outage )?records?)\b/;
 const WATER_DATA_LOCATION = /\bwater (?:treatment|plant|works|pump)\b/;
 const OTHER_UTILITY = /\b(?:electricity|electric|gas|power[- ](?:cut|outage|failure|supply)|power (?:is|was) off)\b/;
-const WATER_STREET_NAME = /\bwater (?:street|st\.?|road|rd\.?|lane|ln\.?|avenue|ave\.?|place|pl\.?|drive|dr\.?|park|way|terrace|court)\b/g;
+const WATER_STREET_NAME = new RegExp(`\\bwater (?:${STREET_SUFFIX})\\b\\.?`, "g");
 
 function isWaterSupplyIssue(query: string): boolean {
   if (!WATER_ISSUE.test(query)) return false;
@@ -44,7 +46,7 @@ function isWaterSupplyIssue(query: string): boolean {
   const afterYear = historicalMatch?.[1] ?? "";
   const yearAddress = Boolean(historicalMatch
     && !/^(?:on|at|near|in|around)\b/.test(afterYear)
-    && /^(?:[a-z'-]+ ){0,4}(?:street|st\.?|road|rd\.?|lane|ln\.?|avenue|ave\.?|place|pl\.?|drive|dr\.?|park|way|terrace|court)\b/.test(afterYear));
+    && new RegExp(`^(?:[a-z'-]+ ){0,4}(?:${STREET_SUFFIX})\\b`).test(afterYear));
   if (historicalDate && !yearAddress && !localSupply) return false;
   const namedSupply = /\bwater (?:outage|supply)\b/.test(query);
   return utilityAt < 0 || utilityAt >= subjectAt || localSupply || namedSupply;
@@ -111,6 +113,16 @@ export function matchesServiceHandoff(query: string, records = serviceRecords): 
   return matching(query, records).length > 0;
 }
 
+/**
+ * A food-alert or water-outage question that no handoff matched, for example because it asks for
+ * statistics ("water outage statistics for D02 X285"). It is still sanitised before any provider sees it.
+ */
+export function isHandoffTopic(query: string): boolean {
+  const normalised = normalise(query);
+  return (WATER_ISSUE.test(normalised) && WATER_SUBJECT.test(normalised))
+    || (/\b(?:food|fsai|allergens?|baby formula|infant formula)\b/.test(normalised) && /\b(?:recall(?:s|ed)?|alerts?|warnings?)\b/.test(normalised));
+}
+
 // Only these words may leave the server once a handoff matches. Everything else (addresses, place and
 // product names, pronouns, batch codes) is dropped, so no personal classifier is needed.
 const TOPIC_TERMS = new Set([
@@ -120,22 +132,22 @@ const TOPIC_TERMS = new Set([
   "uisce", "eireann"
 ]);
 const RESEARCH_TERMS = new Set([
-  "statistics", "statistic", "stats", "data", "dataset", "datasets", "figures", "records", "history",
-  "historical", "trend", "trends", "number", "numbers", "count", "counts", "annual", "yearly", "monthly",
-  "act", "acts", "regulation", "regulations", "legislation", "law", "laws", "bill", "bills", "statutory",
-  "directive", "directives", "dail", "seanad", "oireachtas", "debate", "debates", "minister", "ministers",
-  "committee", "committees", "policy", "parliamentary"
+  // No everyday words such as "number", "count", "data" or "policy" ("my account number", "policy number").
+  "statistics", "statistic", "stats", "dataset", "datasets", "figures", "records", "history", "historical",
+  "trend", "trends", "act", "acts", "regulation", "regulations", "legislation", "law", "laws", "bill",
+  "bills", "statutory", "directive", "directives", "dail", "seanad", "oireachtas", "debate", "debates",
+  "minister", "ministers", "committee", "committees", "parliamentary"
 ]);
-// A year is kept unless it reads as a house number ("at 2026 Sample Road", "in 2026 Sample Rd.").
-const YEAR = /\b((?:19|20)\d{2})\b(?!\s+(?:[a-z'.-]+\s+){0,4}(?:street|st|road|rd|lane|ln|avenue|ave|place|pl|drive|dr|park|way|terrace|court|close|crescent|grove|square|gardens|estate)\b)/g;
+// A year is kept only after a date cue ("in 2023", "since 2020", "March 2024") and never when it reads as a
+// house number ("in 2026 Sample Rd.", "in 2024, Sample Close"). Phone, policy and flat numbers have no cue.
+const DATE_CUE = "in|since|during|for|between|from|before|after|until|till|by|and|to|or|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const YEAR = new RegExp(`\\b(?:${DATE_CUE})\\s+((?:19|20)\\d{2})\\b(?!,?\\s+(?:[a-z'.-]+\\s+){0,4}(?:${STREET_SUFFIX})\\b)`, "g");
 
 /**
- * The sanitised query to send to search providers alongside a matched handoff: allow-listed topic and
- * research words plus years, in order and de-duplicated. Undefined when it has no research word (a year
- * alone does not count),
- * in which case only the link is returned.
+ * The sanitised text for search providers: allow-listed topic and research words plus dated years, in
+ * order and de-duplicated. `research` is false when it has no research word (a year alone does not count).
  */
-export function providerQuery(query: string): string | undefined {
+export function sanitisedQuery(query: string): { text: string; research: boolean } {
   const normalised = normalise(query);
   const years = new Set([...normalised.matchAll(YEAR)].map((match) => match[1]!));
   const kept: string[] = [];
@@ -147,7 +159,13 @@ export function providerQuery(query: string): string | undefined {
     if (RESEARCH_TERMS.has(word)) research = true;
     kept.push(word);
   }
-  return research ? kept.join(" ") : undefined;
+  return { text: kept.join(" "), research };
+}
+
+/** The sanitised query beside a matched handoff, or undefined when only the link should be returned. */
+export function providerQuery(query: string): string | undefined {
+  const { text, research } = sanitisedQuery(query);
+  return research ? text : undefined;
 }
 
 export function serviceLinksFor(query?: string, records = serviceRecords) {

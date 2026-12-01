@@ -60,7 +60,13 @@ it.each([
   ["My water meter is not working at 12 Example Road", undefined],
   ["How many times has my water been off at 12 Example Road?", undefined],
   ["Is the water off today in 2026 Sample Rd.?", undefined],
-  ["food recall statistics 2024", "food recall statistics 2024"],
+  ["food recall statistics 2024", "food recall statistics"],
+  ["food recall statistics in 2024", "food recall statistics 2024"],
+  ["Water off at 2019 Abbey Mews, any Dáil debate?", "water dail debate"],
+  ["My water is off at 2024, Sample Road - any statistics?", "water statistics"],
+  ["My water is off, call me 087 2024 555 for statistics", "water statistics"],
+  ["Has my food delivery been recalled? Policy number 1999", undefined],
+  ["My water is off since my account number changed", undefined],
   ["food recall regulations", "food recall regulations"],
   ["Dáil debate on water outages", "dail debate water outages"],
   ["Water outage statistics for D02 X285 near Mary's house", "water outage statistics"],
@@ -69,6 +75,10 @@ it.each([
   ["Show me FSAI food alert figures for my county", "fsai food alert figures"]
 ])("sanitises %s for search providers as %s", (query, expected) => {
   expect(providerQuery(query)).toBe(expected);
+});
+
+it("matches an address after 'in <number>' with any street suffix as a supply question, not history", () => {
+  expect(serviceLinksFor("Is the water off in 2024 Sample Close?")).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
 });
 
 it("lists only reviewed links without throwing", () => {

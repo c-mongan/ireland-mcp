@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_LIMIT, envelope, type SourceInfo } from "../gateway/envelope.js";
 import { ToolError, toToolError } from "../gateway/errors.js";
-import { fetchServiceLink, matchesServiceHandoff, providerQuery, reviewedServiceLinksFor, serviceLinksFor } from "../gateway/serviceLinks.js";
+import { fetchServiceLink, isHandoffTopic, matchesServiceHandoff, providerQuery, reviewedServiceLinksFor, sanitisedQuery, serviceLinksFor } from "../gateway/serviceLinks.js";
 import { reportSearchOutcomes, type SearchOutcome } from "../gateway/telemetry.js";
 import { defineTool, type AnyTool, type SearchHit, type SourceModule, type ToolContext } from "../gateway/module.js";
 import { boundariesAt, geohiveInfo, locatePlace } from "../sources/geohive/index.js";
@@ -65,8 +65,9 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
     raw: true,
     inputSchema: { query: z.string().min(1).max(200).describe("What to look for, e.g. 'population by county' or 'housing bill 2024'.") },
     handler: async ({ query }, ctx) => {
-      // When a handoff matches, the raw query never reaches search providers: only its allow-listed topic
-      // and research words do, and only when it asks for research (figures, law, debates, dated years).
+      // A food-alert or water-outage question never reaches search providers raw: only its allow-listed
+      // topic, research words and dated years do. A matched handoff is searched beside only when the
+      // question asks for research (figures, law, debates); otherwise only the link is returned.
       let providerText = query;
       let links: Array<{ id: string; title: string; url: string }> = [];
       if (matchesServiceHandoff(query)) {
@@ -74,8 +75,11 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
         // A pending-review link is withheld; without a research query there is nothing safe to return.
         links = (safe ? reviewedServiceLinksFor(query) : serviceLinksFor(query))
           .map(({ id, task, url }) => ({ id, title: `${task} (link only)`, url }));
-        if (!safe || !searchable.length) return { results: links };
+        if (!safe || (!searchable.length && links.length)) return { results: links };
         providerText = safe;
+      } else if (isHandoffTopic(query)) {
+        providerText = sanitisedQuery(query).text;
+        if (!providerText) return { results: [] };
       }
       if (!searchable.length) {
         throw new ToolError("NOT_FOUND", "No searchable sources are enabled on this server.", { hint: "Call list_sources to see which sources are available." });
