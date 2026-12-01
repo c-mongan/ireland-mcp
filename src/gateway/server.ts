@@ -245,14 +245,14 @@ export function catalogueOf(modules: SourceModule[], args: CatalogueArgs = {}) {
       next: "ireland_describe(source, operation) for arguments, then ireland_call. Filter for dataset cards. Official service links are handoffs, not data feeds."
     };
   }
-  const links = args.text && !args.domain && !filter.topic && !filter.geo_level && !filter.join_key && filter.has_time_series === undefined
-    ? reviewedServiceLinksFor(args.text) : [];
+  const lookupRan = Boolean(args.text) && !args.domain && !filter.topic && !filter.geo_level && !filter.join_key && filter.has_time_series === undefined;
+  const links = lookupRan ? reviewedServiceLinksFor(args.text) : [];
   const count = domains.reduce((n, d) => n + d.sources.length, 0);
   const guidance = [];
   if (count > 0) guidance.push("ireland_describe(source) for the full card, ireland_describe(source, operation) for arguments, then ireland_call. A source-level card can be broader than an operation's; only matching operations are listed.");
   else guidance.push("Nothing matched. Drop a filter, try a related topic, or use search for keywords.");
   if (links.length) guidance.push("Open the publisher link. Ireland MCP does not verify incident or recall status.");
-  else if (args.text && matchesServiceHandoff(args.text)) guidance.push("The official link for this topic is pending review. Check directly with the publisher; no recall or local supply status has been verified.");
+  else if (lookupRan && matchesServiceHandoff(args.text!)) guidance.push("The official link for this topic is pending review. Check directly with the publisher; no recall or local supply status has been verified.");
   return {
     filters: {
       ...(args.domain ? { domain: args.domain } : {}),

@@ -66,7 +66,7 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
     inputSchema: { query: z.string().min(1).max(200).describe("What to look for, e.g. 'population by county' or 'housing bill 2024'.") },
     handler: async ({ query }, ctx) => {
       // A question that matches a food-alert or water-outage handoff never reaches search providers raw:
-      // only its allow-listed topic, research words, counties and dated years do, and only when it asks for
+      // only its allow-listed topic and research words and adjacent years do (no place names, so the search is national), and only when it asks for
       // research (figures, law, debates); otherwise only the link is returned.
       let providerText = query;
       let links: Array<{ id: string; title: string; url: string }> = [];

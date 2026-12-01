@@ -21,11 +21,10 @@ const WATER_ISSUE = new RegExp(`\\b(?:${[
   "dry[- ]taps?",
   "pressure (?:is )?low",
   "low pressure",
-  "(?:water )?pressure",
-  "boil(?:[- ]water)? (?:notices?|alerts?)",
-  "boil water",
-  "(?:safe|unsafe|ok|okay) to drink",
-  "drinking water (?:notices?|warnings?|alerts?)"
+  // Explicit phrases only.
+  "water pressure",
+  "boil[- ]water(?: notices?)?",
+  "(?:safe|unsafe) to drink"
 ].join("|")})\\b`);
 const WATER_SUBJECT = /\b(?:water|taps?|uisce eireann)\b/;
 // One street-suffix list for every address check, so "2024 Sample Close" reads like "2024 Sample Road".
@@ -59,9 +58,8 @@ function isWaterSupplyIssue(query: string): boolean {
   return utilityAt < 0 || utilityAt >= subjectAt || localSupply || namedSupply;
 }
 
-const FOOD_SUBJECT = /\b(?:food|fsai|allergens?|allergy|baby formula|infant formula)\b/;
-// Product-named recalls ("Is Brand X baby milk recalled?") without the word "food".
-const FOOD_PRODUCT = /\b(?:milk|cheese|butter|chicken|meat|beef|pork|lamb|ham|sausages?|fish|salmon|eggs?|bread|chocolate|snacks?|cereal|sauce|peanuts?|nuts|flour|juice|yogh?urts?|salad|sandwich(?:es)?|soup|formula)\b/;
+// A recall or alert needs an explicit food word; "product recall" or "car recall" is not enough.
+const FOOD_SUBJECT = /\b(?:food|fsai|allergens?|food allergy|baby formula|infant formula)\b/;
 
 interface ServiceLink {
   id: string;
@@ -79,8 +77,7 @@ interface ServiceLink {
 export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query: string) => boolean; link: ServiceLink }> = [
   {
     reviewed: true,
-    matches: q => (FOOD_SUBJECT.test(q) && /\b(recall(?:s|ed)?|alerts?|warnings?)\b/.test(q))
-      || (FOOD_PRODUCT.test(q) && /\brecall(?:s|ed)?\b/.test(q)),
+    matches: q => FOOD_SUBJECT.test(q) && /\b(recall(?:s|ed)?|alerts?|warnings?)\b/.test(q),
     link: {
       id: "official-service:food-alerts",
       task: "Check FSAI food alerts",
@@ -131,42 +128,35 @@ const TOPIC_TERMS = new Set([
   "food", "foods", "recall", "recalls", "recalled", "alert", "alerts", "allergen", "allergens", "allergy",
   "fsai", "safety", "infant", "formula", "water", "drinking", "supply", "supplies", "outage", "outages",
   "interruption", "interruptions", "disruption", "disruptions", "boil", "notice", "notices", "quality",
-  "pressure", "drink", "uisce", "eireann",
-  "milk", "cheese", "butter", "chicken", "meat", "beef", "pork", "lamb", "ham", "fish", "salmon", "eggs",
-  "bread", "chocolate", "cereal", "peanut", "peanuts", "nuts", "flour", "juice", "yoghurt", "yogurt",
-  // Counties and cities are coarse enough to keep a data question's place filter.
-  "carlow", "cavan", "clare", "cork", "donegal", "dublin", "galway", "kerry", "kildare", "kilkenny", "laois",
-  "leitrim", "limerick", "longford", "louth", "mayo", "meath", "monaghan", "offaly", "roscommon", "sligo",
-  "tipperary", "waterford", "westmeath", "wexford", "wicklow"
+  "pressure", "drink", "uisce", "eireann"
 ]);
+// Sanitised queries carry no place names, so searches beside a handoff are national.
 // Multi-word research names that would otherwise be dropped as everyday words.
 const RESEARCH_PHRASES = ["water services act", "food safety authority of ireland act"];
 const RESEARCH_TERMS = new Set([
   // No everyday words such as "number", "count", "data", "policy", "bill", "act" or "history"
   // ("my account number", "an unpaid bill", "should I act?").
-  "statistics", "statistic", "stats", "dataset", "datasets", "figures", "records", "historical",
-  "trend", "trends", "regulation", "regulations", "legislation", "law", "laws",
+  "statistics", "statistic", "stats", "dataset", "datasets", "figures", "historical",
+  "trend", "trends", "regulation", "regulations", "legislation",
   "statutory", "directive", "directives", "dail", "seanad", "oireachtas", "debate", "debates",
   "minister", "ministers", "committee", "committees", "parliamentary"
 ]);
-// A year is kept only when it clearly reads as a date: after "in", "since", "during", "for" or a month and
-// then at the end of the question or before a topic or research word, or right next to a research word
-// ("statistics 2024"). A house, flat, phone or policy number is followed by other words, so it is dropped.
-const DATE_CUE = "in|since|during|for|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+// A year is kept only when it sits directly next to a research word or another kept year
+// ("statistics 2024", "2023 2024 figures"). House, flat, phone and policy numbers rarely do.
 const YEAR_TOKEN = /^(?:19|20)\d{2}$/;
 
-function datedYears(words: string[]): Set<string> {
-  const years = new Set<string>();
-  const cue = new RegExp(`^(?:${DATE_CUE})$`);
-  words.forEach((word, i) => {
-    if (!YEAR_TOKEN.test(word)) return;
-    const before = words[i - 1] ?? "";
-    const after = words[i + 1];
-    const besideResearch = RESEARCH_TERMS.has(before) || (after !== undefined && RESEARCH_TERMS.has(after));
-    const datedEnd = cue.test(before) && (after === undefined || TOPIC_TERMS.has(after) || RESEARCH_TERMS.has(after));
-    if (besideResearch || datedEnd) years.add(word);
-  });
-  return years;
+function researchYears(words: string[]): Set<string> {
+  const kept = new Set<number>();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    words.forEach((word, i) => {
+      if (kept.has(i) || !YEAR_TOKEN.test(word)) return;
+      const neighbours = [i - 1, i + 1].filter((n) => n >= 0 && n < words.length);
+      if (neighbours.some((n) => RESEARCH_TERMS.has(words[n]!) || kept.has(n))) { kept.add(i); changed = true; }
+    });
+  }
+  return new Set([...kept].map((i) => words[i]!));
 }
 
 /**
@@ -176,11 +166,11 @@ function datedYears(words: string[]): Set<string> {
 export function sanitisedQuery(query: string): { text: string; research: boolean } {
   const normalised = normalise(query);
   const words = normalised.split(/[^a-z0-9]+/).filter(Boolean);
-  const years = datedYears(words);
+  const years = researchYears(words);
   const kept: string[] = [];
   let research = false;
   for (const phrase of RESEARCH_PHRASES) {
-    if (normalised.includes(phrase)) { kept.push(phrase); research = true; }
+    if (new RegExp(`\\b${phrase}\\b`).test(normalised)) { kept.push(phrase); research = true; }
   }
   for (const word of words) {
     const isYear = years.has(word);
