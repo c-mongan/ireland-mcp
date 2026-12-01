@@ -9,11 +9,14 @@ export interface CacheEntry {
 }
 
 /** Durable second tier (Azure Table Storage in production). */
+/** Returned by a validator for a value that is valid to return now but must not be cached. */
+export const NO_STORE = "no-store" as const;
+/** Throw a ToolError for an invalid value; return NO_STORE for a valid value that must not be cached. */
+export type Validator<T> = (value: T) => unknown;
+
 export interface PersistentStore {
   get(key: string): Promise<CacheEntry | undefined>;
   set(key: string, entry: CacheEntry): Promise<void>;
-  /** Removes an entry that failed validation, so it is not read back after a failed refresh or restart. */
-  delete?(key: string): Promise<void>;
 }
 
 export interface CacheResult<T> {
@@ -54,7 +57,7 @@ export class TieredCache {
     this.now = options.now ?? Date.now;
   }
 
-  async getOrLoad<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: (value: T) => void): Promise<CacheResult<T>> {
+  async getOrLoad<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: Validator<T>): Promise<CacheResult<T>> {
     const pending = this.inflight.get(key) as Promise<CacheResult<T>> | undefined;
     if (pending) return { ...await pending, cached: true };
 
@@ -68,31 +71,33 @@ export class TieredCache {
     }
   }
 
-  private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: (value: T) => void): Promise<CacheResult<T>> {
+  private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: Validator<T>): Promise<CacheResult<T>> {
     let existing = await this.lookup(key);
     // Re-check every hit: an entry may come from an older deploy's store or a call without this validator.
-    // Any validation error evicts it from memory and it is never served as a stale fallback; a successful
-    // refresh overwrites the stored copy, and a failed one deletes it.
-    let invalid = false;
+    // An entry that fails validation (or should never have been stored) is a miss: it is evicted from
+    // memory and never served, not even as a stale fallback. A successful refresh overwrites it.
     if (existing && validate) {
+      let usable: boolean;
       try {
-        validate(existing.value as T);
+        usable = validate(existing.value as T) !== NO_STORE;
       } catch {
+        usable = false;
+      }
+      if (!usable) {
         this.memory.delete(key);
         existing = undefined;
-        invalid = true;
       }
     }
     if (existing && existing.expiresAt > this.now()) {
       return { value: existing.value as T, cached: true, stale: false };
     }
-    return this.refresh(key, ttlMs, loader, existing, validate, invalid);
+    return this.refresh(key, ttlMs, loader, existing, validate);
   }
 
-  private async refresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, existing?: CacheEntry, validate?: (value: T) => void, invalidStored = false): Promise<CacheResult<T>> {
+  private async refresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, existing?: CacheEntry, validate?: Validator<T>): Promise<CacheResult<T>> {
     try {
       const value = await loader();
-      validate?.(value);
+      if (validate?.(value) === NO_STORE) return { value, cached: false, stale: false };
       const now = this.now();
       const entry: CacheEntry = { value, expiresAt: now + ttlMs, storedAt: now };
       this.memory.set(key, entry);
@@ -101,7 +106,6 @@ export class TieredCache {
       }
       return { value, cached: false, stale: false };
     } catch (error) {
-      if (invalidStored) await this.store?.delete?.(key).catch(() => undefined);
       if (existing && error instanceof ToolError && error.retryable) {
         return { value: existing.value as T, cached: true, stale: true };
       }

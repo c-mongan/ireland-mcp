@@ -194,18 +194,24 @@ describe("CKAN modules", () => {
   });
 
   it.each([
-    { estimated: "true", offset: 0, ok: false },
+    { estimated: "true", offset: 0, ok: true },
     { estimated: "TRUE", offset: 50, ok: true },
     { estimated: false, offset: 0, ok: false },
     { estimated: false, offset: 50, ok: false }
   ])("handles an empty datastore page under a total of 500: %j", async ({ estimated, offset, ok }) => {
     const body = JSON.stringify({ success: true, result: { records: [], total: 500, total_was_estimated: estimated } });
     const fetch = fakeFetch([{ match: /datastore_search/, body }]);
-    const call = await callTool(smartDublinModule, "smartdublin_query_datastore", { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577", offset }, fetch);
+    const ctx = createContext({ fetch });
+    const args = { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577", offset };
+    const call = await callTool(smartDublinModule, "smartdublin_query_datastore", args, ctx);
     if (ok) {
       expect(call.ok).toBe(true);
       expect(call.body.data).toMatchObject({ records: [], total_is_estimate: true });
       expect(call.body.truncated).toBe(false);
+      // An empty page under an estimate is never cached: the next call fetches again.
+      const again = await callTool(smartDublinModule, "smartdublin_query_datastore", args, ctx);
+      expect(again.body.cached).toBe(false);
+      expect(fetch.calls).toHaveLength(2);
     } else {
       expect(call.body.error.code).toBe("UPSTREAM_DOWN");
     }

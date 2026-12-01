@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HOUR } from "../../gateway/context.js";
 import { bound, envelope, MAX_LIMIT, type SourceInfo } from "../../gateway/envelope.js";
+import { NO_STORE } from "../../gateway/cache.js";
 import { ToolError } from "../../gateway/errors.js";
 import type { SourceCard } from "../../gateway/cards.js";
 import { defineTool, type Domain, type SourceModule, type ToolContext } from "../../gateway/module.js";
@@ -110,13 +111,11 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, of
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  // An exact total bounds the page both ways. CKAN may estimate totals on large tables
-  // (total_was_estimated): more rows than the estimate is fine, and an empty later page is a valid end of
-  // table, but an empty first page under a positive estimate is contradictory.
+  // An exact total bounds the page both ways. An estimated total (total_was_estimated, e.g. from stale
+  // planner statistics) bounds nothing: any page is accepted, and the caller never caches an empty one.
   const estimated = flag(value.total_was_estimated) === true;
-  if (value.total !== undefined && (estimated
-    ? offset === 0 && value.total > 0 && value.records.length === 0
-    : (value.records.length > 0 && offset + value.records.length > value.total)
+  if (value.total !== undefined && !estimated
+    && ((value.records.length > 0 && offset + value.records.length > value.total)
       || (offset < value.total && value.records.length === 0))) {
     malformedDatastore(portal);
   }
@@ -315,7 +314,11 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       const url = `${api}/datastore_search?${params.toString()}`;
       const result = await ctx.cachedJson<CkanEnvelope<DatastoreResult>>(url, ttl, {
         label: portal,
-        validate: (body) => { unwrapDatastore(body, portal, offset); }
+        // An empty page under an estimated total is returned but never cached.
+        validate: (body) => {
+          const page = unwrapDatastore(body, portal, offset);
+          return page.total_was_estimated && page.records.length === 0 ? NO_STORE : undefined;
+        }
       });
       const value = unwrapDatastore(result.value, portal, offset);
       const records = value.records;

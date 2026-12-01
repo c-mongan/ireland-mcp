@@ -1,18 +1,19 @@
 import type { z } from "zod";
-import type { TieredCache, CacheResult } from "./cache.js";
+import type { TieredCache, CacheResult, Validator } from "./cache.js";
 import type { SourceCard } from "./cards.js";
 import type { Envelope, SourceInfo } from "./envelope.js";
 import type { HttpClient, HttpOptions } from "./http.js";
 
 export interface CachedJsonOptions<T> extends HttpOptions {
   cacheKey?: string;
-  validate?: (value: T) => void;
+  /** Runs before caching: throw a ToolError for an invalid value, or return NO_STORE to return it uncached. */
+  validate?: Validator<T>;
 }
 
 export interface CachedTextOptions extends HttpOptions {
   cacheKey?: string;
   /** Runs before caching; throw a ToolError for soft-error pages served with HTTP 200 so they are never cached. */
-  validate?: (value: string) => void;
+  validate?: Validator<string>;
 }
 
 export interface ToolContext {
