@@ -130,7 +130,7 @@ describe("deterministic result previews", () => {
 describe("DLR bring bank preview", () => {
   const resource = "46f3a338-cbc9-4c1a-acc5-0d2271763ecd";
   const request = { source: "smart-dublin", operation: "smartdublin_query_datastore", args: { resource_id: resource } };
-  const dataset = { data: { id: "bring-banks-dlr", modified: "2099-12-30", resources: [{ id: "other", last_modified: "2098-01-01" }, { id: resource, last_modified: "2024-06-07T08:09:10" }] } };
+  const dataset = { data: { id: "bring-banks-dlr", publisher: "Dún Laoghaire-Rathdown County Council", licence: "CC BY 4.0", modified: "2099-12-30", resources: [{ id: "other", last_modified: "2098-01-01" }, { id: resource, last_modified: "2024-06-07T08:09:10" }] } };
   const row = { centre: "Example road", sitelocati: "Example road, Sandyford", area: "Sandyford", glass: "Yes" };
   const datastore = { ...metadata, url: `https://data.smartdublin.ie/api/3/action/datastore_search?resource_id=${resource}`, licence: "Publisher terms" };
   it("uses only the selected CSV's modification date, displays paging and limits rows", () => {
@@ -140,7 +140,7 @@ describe("DLR bring bank preview", () => {
     expect(result.notices.join(" ")).toMatch(/7 rows returned.*14 matching/i);
     expect(result.notices.join(" ")).toContain("2024-06-07");
     expect(result.notices.join(" ")).not.toMatch(/209[89]/);
-    expect(result.provenance).toMatchObject({ licence: datastore.licence, url: datastore.url, councilDataset: "https://data.gov.ie/dataset/bring-banks-dlr" });
+    expect(result.provenance).toMatchObject({ publisher: dataset.data.publisher, licence: dataset.data.licence, url: datastore.url, councilDataset: "https://data.gov.ie/dataset/bring-banks-dlr" });
     expect(result.provenance.retrieved).toContain("UTC");
     expect(result.description).toMatch(/opening hours/i);
   });

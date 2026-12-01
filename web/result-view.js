@@ -68,8 +68,11 @@ export function buildResultView(payload, { source, operation, args, dataset, isE
 
   const key = `${source}/${operation}`;
   if (bringBanks) {
-    const resource = dataset?.data?.id === "bring-banks-dlr" && Array.isArray(dataset.data.resources)
-      ? dataset.data.resources.find((entry) => entry?.id === BRING_BANKS_RESOURCE) : undefined;
+    const datasetData = record(dataset?.data) && dataset.data.id === "bring-banks-dlr" ? dataset.data : undefined;
+    const resource = Array.isArray(datasetData?.resources)
+      ? datasetData.resources.find((entry) => entry?.id === BRING_BANKS_RESOURCE) : undefined;
+    if (typeof datasetData?.publisher === "string") model.provenance.publisher = text(datasetData.publisher);
+    if (typeof datasetData?.licence === "string") model.provenance.licence = text(datasetData.licence);
     model.notices.push(`CSV last modified: ${text(resource?.last_modified)}. Retrieval time is separate.`);
     if (dataset?.stale === true) model.notices.push("The dataset metadata is stale; check the publisher for the latest CSV date.");
     if (record(data) && Array.isArray(data.records)) {

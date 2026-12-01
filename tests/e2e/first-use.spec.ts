@@ -49,7 +49,7 @@ test("the recycling journey queries a bounded Sandyford page and keeps the citat
     let data;
     if (operation === "smartdublin_get_dataset") {
       expect(args).toEqual({ id: "bring-banks-dlr" });
-      data = { id: args.id, resources: [{ id: resource, last_modified: "2024-06-07T08:09:10" }] };
+      data = { id: args.id, publisher: "Dún Laoghaire-Rathdown County Council", licence: "CC BY 4.0", resources: [{ id: resource, last_modified: "2024-06-07T08:09:10" }] };
     } else {
       expect(operation).toBe("smartdublin_query_datastore");
       expect(args).toEqual({ resource_id: resource, filters: { area: "Sandyford", glass: "Yes" }, limit: 2 });
@@ -67,7 +67,8 @@ test("the recycling journey queries a bounded Sandyford page and keeps the citat
   await expect(result).toContainText("Example road");
   await expect(result).toContainText("2024-06-07");
   expect(operations).toEqual(["smartdublin_query_datastore", "smartdublin_get_dataset"]);
-  await expect(result).toContainText("Publisher terms");
+  await expect(result).toContainText("Dún Laoghaire-Rathdown County Council");
+  await expect(result).toContainText("CC BY 4.0");
   await expect(result.getByRole("link", { name: /open the source response/i })).toHaveAttribute("href", datastore);
   const councilLink = result.getByRole("link", { name: "Open the council’s Bring Banks DLR dataset" });
   await expect(councilLink).toHaveAttribute("href", "https://data.gov.ie/dataset/bring-banks-dlr");

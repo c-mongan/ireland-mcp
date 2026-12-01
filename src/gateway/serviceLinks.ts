@@ -13,12 +13,14 @@ const WATER_ISSUE = new RegExp(`\\b(?:${[
   "water off",
   "water cuts?",
   "(?:is|was|has been|been) off",
-  "(?:cut|shut) off",
-  "(?:is |was )?(?:unavailable|not working|not running|not flowing|stopped)",
+  "(?:cut|shut|gone|turned|went) off",
+  "(?:cutoff|shutoff)",
+  "(?:is |was )?(?:unavailable|not available|not working|not running|not flowing|not on|stopped)",
   "pressure (?:is )?low",
   "low pressure"
 ].join("|")})\\b`);
-const WATER_DATA_TOPIC = /\b(?:quality|monitoring|measurements?|readings?|samples?|statistics?|datasets?|pollution|levels?)\b/;
+const WATER_DATA_TOPIC = /\b(?:water (?:quality|monitoring|treatment|levels?|pollution)|monitoring station|measurements?|readings?|samples?|statistics?|datasets?)\b/;
+const OTHER_UTILITY = /\b(?:electricity|electric|power|gas)\b/;
 
 interface ServiceLink {
   id: string;
@@ -50,7 +52,8 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
   },
   {
     reviewed: true,
-    matches: q => !WATER_DATA_TOPIC.test(q) && /\b(water|uisce eireann)\b/.test(q) && WATER_ISSUE.test(q),
+    matches: q => !WATER_DATA_TOPIC.test(q) && !OTHER_UTILITY.test(q)
+      && /\b(water|uisce eireann)\b/.test(q) && WATER_ISSUE.test(q),
     link: {
       id: "official-service:water-supply",
       task: "Check Uisce Éireann supply updates",
@@ -65,7 +68,8 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
 ];
 
 export function serviceLinksFor(query?: string, records = serviceRecords) {
-  const normalised = query?.normalize("NFD").replace(/\p{M}/gu, "").replace(/[’']s\b/g, " is").toLowerCase();
+  const normalised = query?.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/[’']s\b/g, " is").replace(/[’']t\b/g, " not");
   const matches = normalised === undefined ? records : records.filter(record => record.matches(normalised));
   const links = matches.filter(record => record.reviewed).map(record => record.link);
   if (query && matches.length && !links.length) throw new ToolError("NOT_FOUND", "The official service link is pending review.", {
