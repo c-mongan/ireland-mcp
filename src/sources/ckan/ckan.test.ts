@@ -51,6 +51,18 @@ describe("CKAN modules", () => {
     expect(decodeURIComponent(fetch.calls[0]!.url)).toContain('filters={"Time":"2026-01-01T00:00:00"}');
   });
 
+  it("rejects a CKAN success body without datastore records", async () => {
+    const malformed = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"total":0}}' }]);
+    const { body } = await callTool(
+      smartDublinModule,
+      "smartdublin_query_datastore",
+      { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577" },
+      malformed
+    );
+    expect(body.error).toMatchObject({ code: "UPSTREAM_DOWN" });
+    expect(body.error.message).toContain("malformed datastore");
+  });
+
   it("participates in cross-source search and fetch", async () => {
     const ctx = createContext({ fetch: fakeFetch(routes) });
     const hits = await smartDublinModule.search!("bike", 2, ctx);

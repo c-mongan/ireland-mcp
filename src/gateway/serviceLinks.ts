@@ -30,7 +30,7 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
   },
   {
     reviewed: true,
-    matches: q => /\b(water|uisce eireann)\b/.test(q) && /\b(outages?|interruptions?|disruptions?|supply (?:issues?|updates?)|no water|water off|water cut(?:s)?|low pressure)\b/.test(q),
+    matches: q => /\b(water|uisce eireann)\b/.test(q) && /\b(outages?|interruptions?|interrupted|disruptions?|disrupted|supply (?:issues?|updates?)|no water|water off|water cut(?:s)?|cut off|low pressure)\b/.test(q),
     link: {
       id: "official-service:water-supply",
       task: "Check Uisce Éireann supply updates",
