@@ -165,9 +165,9 @@ describe("TieredCache", () => {
     expect(data.get("new")?.value).toBe("n");
   });
 
-  it("revalidates fresh cache hits before returning them", async () => {
-    const cache = new TieredCache({ now: () => 1 });
-    await cache.getOrLoad("k", 60_000, async () => ({ records: [] }));
+  it("revalidates fresh entries read back from the persistent store", async () => {
+    const stored: CacheEntry = { value: { records: [] }, expiresAt: 60_000, storedAt: 0 };
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => stored, set: async () => undefined } });
     const validate = (value: { records: unknown[] }) => {
       if (!value.records.length) throw new ToolError("UPSTREAM_DOWN", "invalid cached value", { retryable: false });
     };
@@ -178,6 +178,33 @@ describe("TieredCache", () => {
       stale: false
     });
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes a stored entry when its validator crashes on an older shape", async () => {
+    const stored: CacheEntry = { value: { legacy: true }, expiresAt: 60_000, storedAt: 0 };
+    const cache = new TieredCache({ now: () => 1, store: { get: async () => stored, set: async () => undefined } });
+    const validate = (value: { records?: unknown[] }) => {
+      if (value.records!.length === 0) throw new ToolError("UPSTREAM_DOWN", "empty", { retryable: false });
+    };
+    const loader = vi.fn(async () => ({ records: [{}] }));
+    await expect(cache.getOrLoad("k", 60_000, loader, validate)).resolves.toMatchObject({ value: { records: [{}] }, cached: false });
+    await expect(cache.getOrLoad("k", 60_000, loader, validate)).resolves.toMatchObject({ value: { records: [{}] }, cached: true });
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes an in-memory entry loaded without a validator when the validator crashes on it", async () => {
+    const cache = new TieredCache({ now: () => 1 });
+    await cache.getOrLoad("k", 60_000, async () => ({ legacy: true }));
+    const validate = (value: { records?: unknown[] }) => { void value.records!.length; };
+    await expect(cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate)).resolves.toMatchObject({ value: { records: [] }, cached: false });
+  });
+
+  it("surfaces a validator crash on an entry that already passed that validator", async () => {
+    const cache = new TieredCache({ now: () => 1 });
+    let calls = 0;
+    const validate = () => { if (++calls > 1) throw new TypeError("validator bug"); };
+    await cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate);
+    await expect(cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate)).rejects.toThrow(TypeError);
   });
 
   it("ignores persistent store failures", async () => {

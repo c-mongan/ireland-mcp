@@ -1,0 +1,125 @@
+{
+ "success": true,
+ "result": {
+  "count": 3085,
+  "results": [
+   {
+    "id": "097e4825-ab97-4973-a141-92a462dfbce1",
+    "name": "population-classified-by-area",
+    "title": "Population Distribution and Movements",
+    "notes": "Population, classified by sex, of each province, county, city and town, suburb or environs, urban area, rural area, regional authority area, electoral division, constituency, local electoral area, gae",
+    "license_title": "cc-by",
+    "metadata_modified": "2018-03-05T12:24:41.921473",
+    "organization": {
+     "name": "central-statistics-office",
+     "title": "Central Statistics Office"
+    },
+    "resources": [
+     {
+      "id": "2aa5db16-d01d-4355-97db-535a638d88be",
+      "name": "Census 2011 Small Area Population Statistics (SAPS)",
+      "format": "TSV",
+      "url": "http://www.cso.ie/en/census/census2011smallareapopulationstatisticssaps/",
+      "datastore_active": false,
+      "last_modified": null
+     }
+    ],
+    "tags": [
+     {
+      "name": "area"
+     },
+     {
+      "name": "areas"
+     },
+     {
+      "name": "border"
+     }
+    ]
+   },
+   {
+    "id": "f52ed784-308d-47a6-af42-0c5ae257124e",
+    "name": "census-2011-results",
+    "title": "",
+    "notes": "",
+    "license_title": "Creative Commons Attribution 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "metadata_modified": "2026-09-22T08:40:36.248335",
+    "organization": {
+     "name": "central-statistics-office",
+     "title": "Central Statistics Office"
+    },
+    "resources": [
+     {
+      "id": "0424fb84-f8aa-47b5-9779-e3caf20080f0",
+      "name": "census-2011-results-0-pdf",
+      "format": "PDF",
+      "url": "http://www.cso.ie/en/census/census2011reports/",
+      "datastore_active": false,
+      "last_modified": null
+     },
+     {
+      "id": "4853ebca-38c5-413d-994c-3a27cc3436fd",
+      "name": "census-2011-results-1-csv",
+      "format": "CSV",
+      "url": "http://www.cso.ie/en/census/census2011smallareapopulationstatisticssaps/",
+      "datastore_active": false,
+      "last_modified": null
+     }
+    ],
+    "tags": [
+     {
+      "name": "census"
+     },
+     {
+      "name": "education"
+     },
+     {
+      "name": "employment"
+     }
+    ]
+   },
+   {
+    "id": "d42648a4-e1b3-415f-a1f1-091e481fd46c",
+    "name": "census-2006-results",
+    "title": "",
+    "notes": "",
+    "license_title": "Creative Commons Attribution 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "metadata_modified": "2026-09-22T08:40:35.916299",
+    "organization": {
+     "name": "central-statistics-office",
+     "title": "Central Statistics Office"
+    },
+    "resources": [
+     {
+      "id": "54cd4b24-da99-4052-9533-b5e928a614b9",
+      "name": "census-2006-results-0-pdf",
+      "format": "PDF",
+      "url": "http://www.cso.ie/en/census/census2006reports/",
+      "datastore_active": false,
+      "last_modified": null
+     },
+     {
+      "id": "21a005d6-3083-47d3-b424-1a426ff0bd46",
+      "name": "census-2006-results-1-html",
+      "format": "HTML",
+      "url": "http://www.cso.ie/en/census/census2006placeofwork-censusofanonymisedrecordspowcar/",
+      "datastore_active": false,
+      "last_modified": null
+     }
+    ],
+    "tags": [
+     {
+      "name": "census"
+     },
+     {
+      "name": "education"
+     },
+     {
+      "name": "employment"
+     }
+    ]
+   }
+  ]
+ }
+}

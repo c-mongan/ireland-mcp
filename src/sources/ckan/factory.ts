@@ -56,6 +56,7 @@ interface CkanResource {
 
 interface DatastoreResult {
   total?: number;
+  total_was_estimated?: boolean;
   fields?: Array<{ id: string; type: string }>;
   records?: Array<Record<string, unknown>>;
 }
@@ -98,43 +99,63 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, of
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  if (value.total !== undefined && ((value.records.length > 0 && offset + value.records.length > value.total)
-    || (offset < value.total && value.records.length === 0))) {
+  // CKAN may estimate totals on large tables (total_was_estimated); only an exact total bounds the page,
+  // but an empty first page under a positive estimate is still contradictory.
+  const estimated = value.total_was_estimated === true;
+  if (value.total !== undefined
+    && ((!estimated && value.records.length > 0 && offset + value.records.length > value.total)
+      || (offset < value.total && value.records.length === 0 && (!estimated || offset === 0)))) {
     malformedDatastore(portal);
   }
   return { ...value, records: value.records };
 }
 
-function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
-  const value = unwrap(body, portal);
-  const stringOrNull = (field: unknown) => field === undefined || field === null || typeof field === "string";
-  const validResource = (resource: unknown) => {
-    if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return false;
-    const item = resource as Record<string, unknown>;
-    return typeof item.id === "string" && item.id.length > 0
-      && stringOrNull(item.name) && stringOrNull(item.format) && stringOrNull(item.url)
-      && stringOrNull(item.description) && stringOrNull(item.last_modified)
-      && (item.datastore_active === undefined || typeof item.datastore_active === "boolean");
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const optionalString = (value: unknown) => (typeof value === "string" ? value : null);
+
+function sanitiseResource(resource: unknown): CkanResource | undefined {
+  if (!isRecord(resource) || typeof resource.id !== "string" || !resource.id) return undefined;
+  const active = resource.datastore_active;
+  return {
+    id: resource.id,
+    name: optionalString(resource.name),
+    format: optionalString(resource.format),
+    url: optionalString(resource.url),
+    description: optionalString(resource.description),
+    last_modified: optionalString(resource.last_modified),
+    ...(active === true || active === "true" ? { datastore_active: true } : active === false || active === "false" ? { datastore_active: false } : {})
   };
-  if (value === null || typeof value !== "object" || Array.isArray(value)
-    || !value.id || typeof value.id !== "string"
-    || !value.name || typeof value.name !== "string"
-    || !value.title || typeof value.title !== "string"
-    || !stringOrNull(value.notes) || !stringOrNull(value.license_title)
-    || !stringOrNull(value.license_url) || !stringOrNull(value.metadata_modified)
-    || (value.resources !== undefined && (!Array.isArray(value.resources) || !value.resources.every(validResource)))
-    || (value.tags !== undefined && (!Array.isArray(value.tags)
-      || !value.tags.every((tag) => tag !== null && typeof tag === "object" && typeof tag.name === "string")))
-    || (value.organization !== undefined && value.organization !== null
-      && (typeof value.organization !== "object" || Array.isArray(value.organization)
-        || (value.organization.name !== undefined && typeof value.organization.name !== "string")
-        || (value.organization.title !== undefined && typeof value.organization.title !== "string")))) {
-    malformedCkan(portal);
-  }
-  return value;
 }
 
-function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string, rows?: number): { count: number; results: CkanPackage[] } {
+/**
+ * A package needs a usable id and URL name. Optional fields of the wrong type are dropped (null), never
+ * passed through, so one odd field does not hide an otherwise valid dataset.
+ */
+function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
+  const value: unknown = unwrap(body, portal);
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id || typeof value.name !== "string" || !value.name) {
+    malformedCkan(portal);
+  }
+  const orgName = isRecord(value.organization) ? optionalString(value.organization.name) ?? "" : "";
+  const orgTitle = isRecord(value.organization) ? optionalString(value.organization.title) || orgName : "";
+  const title = optionalString(value.title);
+  return {
+    id: value.id,
+    name: value.name,
+    // Some live data.gov.ie datasets have an empty title; label them by their URL name.
+    title: title?.trim() || value.name,
+    notes: optionalString(value.notes),
+    license_title: optionalString(value.license_title),
+    license_url: optionalString(value.license_url),
+    metadata_modified: optionalString(value.metadata_modified) ?? undefined,
+    organization: orgTitle ? { name: orgName, title: orgTitle } : null,
+    resources: Array.isArray(value.resources) ? value.resources.map(sanitiseResource).filter((r): r is CkanResource => r !== undefined) : [],
+    tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is { name: string } => isRecord(tag) && typeof tag.name === "string") : []
+  };
+}
+
+function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string, rows?: number): { count: number; results: CkanPackage[]; skipped?: number } {
   const value = unwrap(body, portal);
   if (value === null || typeof value !== "object" || Array.isArray(value)
     || !Number.isSafeInteger(value.count) || value.count < 0
@@ -142,10 +163,18 @@ function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPa
     || (rows !== undefined && rows > 0 && value.count > 0 && value.results.length === 0)) {
     malformedCkan(portal);
   }
+  // Skip an individual malformed dataset rather than failing the whole search; the envelope itself must be sound.
+  const results: CkanPackage[] = [];
   for (const entry of value.results) {
-    unwrapPackage({ success: true, result: entry }, portal);
+    try {
+      results.push(unwrapPackage({ success: true, result: entry }, portal));
+    } catch (error) {
+      if (!(error instanceof ToolError)) throw error;
+    }
   }
-  return value;
+  // A page where nothing survives is not an empty result and must not be cached as one.
+  if (value.results.length > 0 && results.length === 0) malformedCkan(portal);
+  return { ...value, results, ...(results.length < value.results.length ? { skipped: value.results.length - results.length } : {}) };
 }
 
 function clip(text: string | null | undefined, max: number): string {
@@ -206,12 +235,15 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       const fq = [organization ? `organization:${organization}` : "", format ? `res_format:"${format}"` : ""].filter(Boolean).join(" AND ");
       const result = await packageSearch(ctx, { q: query, rows: String(Math.min(limit, 1000)), ...(fq ? { fq } : {}) });
       const { items, truncated } = bound(result.value.results.map(summarise), limit);
+      // Skipped malformed datasets are neither returned nor available on a later page.
+      const skipped = result.value.skipped ?? 0;
+      const total = Math.max(result.value.count - skipped, items.length);
       return envelope(info, {
-        data: { total: result.value.count, datasets: items },
+        data: { total, datasets: items, ...(skipped ? { skipped_malformed: skipped } : {}) },
         url: `${site}/dataset?q=${encodeURIComponent(query)}`,
         cached: result.cached,
         stale: result.stale,
-        truncated: truncated || result.value.count > items.length
+        truncated: truncated || total > items.length
       });
     }
   });
@@ -272,13 +304,15 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       return envelope(info, {
         data: {
           total: value.total ?? null,
+          ...(value.total_was_estimated === true ? { total_is_estimate: true } : {}),
           fields: (value.fields ?? []).filter((f) => f.id !== "_id").map((f) => ({ name: f.id, type: f.type })),
           records
         },
         url,
         cached: result.cached,
         stale: result.stale,
-        truncated: (value.total ?? 0) > offset + records.length
+        // An estimated total cannot prove the page is complete; a full page may have more rows.
+        truncated: (value.total ?? 0) > offset + records.length || (value.total_was_estimated === true && records.length >= limit)
       });
     }
   });
