@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The browser preview module uses plain JavaScript.
-import { buildResultView, decodeToolPayload, safeSourceUrl } from "../web/result-view.js";
+import { buildResultView, csvDateNotices, decodeToolPayload, safeSourceUrl } from "../web/result-view.js";
 
 const metadata = { source: "CSO", url: "https://data.cso.ie/table/RIQ02", licence: "CC BY 4.0", retrieved_at: "2025-12-01T12:30:00Z" };
 const view = (source: string, operation: string, data: unknown, extra = {}) => buildResultView({ ...metadata, data, ...extra }, { source, operation });
@@ -163,6 +163,27 @@ describe("DLR bring bank preview", () => {
     const other = buildResultView({ data: { records: [row] } }, { ...request, args: { resource_id: "another" } });
     expect(other.tables).toHaveLength(0);
     expect(other.provenance.url).toBeUndefined();
+  });
+  it("shows the rows while the council CSV date is still loading", () => {
+    const result = buildResultView({ data: { records: [row], total: 1 } }, { ...request, datasetPending: true });
+    expect(result.tables[0].rows).toHaveLength(1);
+    expect(result.notices.join(" ")).toContain("checking the council dataset");
+  });
+
+  it("says when the CSV date lookup failed instead of implying the council omitted it", () => {
+    for (const dataset of [undefined, { data: "text" }, { data: { id: "other" } }, { data: { id: "bring-banks-dlr", resources: [{ id: "another" }] } }]) {
+      const result = buildResultView({ data: { records: [row], total: 1 } }, { ...request, dataset });
+      expect(result.notices.join(" ")).toContain("CSV date could not be checked");
+      expect(result.notices.join(" ")).not.toContain("Not reported");
+    }
+    expect(csvDateNotices({ stale: true, data: { id: "bring-banks-dlr", resources: [{ id: resource, last_modified: "2025-01-28" }] } }))
+      .toEqual([expect.stringContaining("2025-01-28"), expect.stringContaining("stale")]);
+  });
+
+  it("explains rows that arrive with unexpected columns", () => {
+    const result = buildResultView({ data: { records: [{ renamed: "Example road" }], total: 1 } }, request);
+    expect(result.tables).toHaveLength(0);
+    expect(result.description).toMatch(/not in the expected format/i);
   });
   it.each([undefined, "3", 1.5, Number.MAX_SAFE_INTEGER + 1, 3])("only uses safe integer offsets (%s)", (offset) => {
     const result = buildResultView({ data: { records: [], total: 0 } }, { ...request, args: { ...request.args, offset } });

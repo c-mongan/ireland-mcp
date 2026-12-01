@@ -1,6 +1,6 @@
 const HOSTS = new Set(["https://eu.i.posthog.com", "https://us.i.posthog.com"]);
 const CLIENTS = new Set(["vscode", "cursor", "codex", "claude", "chatgpt", "copilot", "gemini", "windsurf", "generic", "endpoint"]);
-const RESULT_ACTIONS = new Set(["inspect_raw", "open_source", "connect"]);
+const RESULT_ACTIONS = new Set(["inspect_raw", "open_source", "open_council_dataset", "connect"]);
 
 const REFERRERS = [
   [/(^|\.)google\./, "google"], [/(^|\.)bing\.com$/, "bing"], [/(^|\.)duckduckgo\.com$/, "duckduckgo"],

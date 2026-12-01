@@ -32,8 +32,28 @@ function retrievalTime(value) {
   return `${new Intl.DateTimeFormat("en-IE", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(value))} UTC`;
 }
 
+function councilDataset(dataset) {
+  return record(dataset?.data) && dataset.data.id === "bring-banks-dlr" ? dataset.data : undefined;
+}
+
+/**
+ * The council CSV date notice, plus a stale-metadata notice when relevant. A lookup that failed, timed out
+ * or returned no matching resource says so, rather than implying the council omitted the date.
+ */
+export function csvDateNotices(dataset, { pending = false } = {}) {
+  if (pending) return ["CSV last modified: checking the council dataset…"];
+  const datasetData = councilDataset(dataset);
+  const resource = Array.isArray(datasetData?.resources)
+    ? datasetData.resources.find((entry) => entry?.id === BRING_BANKS_RESOURCE) : undefined;
+  if (!record(resource)) return ["CSV date could not be checked. See the council dataset for the latest CSV."];
+  return [
+    `CSV last modified: ${text(resource.last_modified)}. Retrieval time is separate.`,
+    ...(dataset.stale === true ? ["The dataset metadata is stale; check the publisher for the latest CSV date."] : [])
+  ];
+}
+
 /** A deterministic preview of documented source fields. It does not generate an answer. */
-export function buildResultView(payload, { source, operation, args, dataset, isError = false } = {}) {
+export function buildResultView(payload, { source, operation, args, dataset, datasetPending = false, isError = false } = {}) {
   const envelope = record(payload) ? payload : {};
   const data = envelope.data;
   const model = {
@@ -72,13 +92,12 @@ export function buildResultView(payload, { source, operation, args, dataset, isE
 
   const key = `${source}/${operation}`;
   if (bringBanks) {
-    const datasetData = record(dataset?.data) && dataset.data.id === "bring-banks-dlr" ? dataset.data : undefined;
-    const resource = Array.isArray(datasetData?.resources)
-      ? datasetData.resources.find((entry) => entry?.id === BRING_BANKS_RESOURCE) : undefined;
+    const datasetData = councilDataset(dataset);
     if (typeof datasetData?.publisher === "string") model.provenance.publisher = text(datasetData.publisher);
     if (typeof datasetData?.licence === "string") model.provenance.licence = text(datasetData.licence);
-    model.notices.push(`CSV last modified: ${text(resource?.last_modified)}. Retrieval time is separate.`);
-    if (dataset?.stale === true) model.notices.push("The dataset metadata is stale; check the publisher for the latest CSV date.");
+    const [csvDate, ...csvExtra] = csvDateNotices(dataset, { pending: datasetPending });
+    model.csvNotice = model.notices.push(csvDate) - 1;
+    model.notices.push(...csvExtra);
     if (record(data) && Array.isArray(data.records)) {
       const count = data.records.length;
       const total = Number.isSafeInteger(data.total) && data.total >= 0 ? data.total : undefined;
@@ -90,6 +109,8 @@ export function buildResultView(payload, { source, operation, args, dataset, isE
         model.description = "These council listings cover Dún Laoghaire-Rathdown only. They do not confirm opening hours or availability.";
       } else if (!count) {
         model.description = "No listings were included on this page. Check the council dataset before drawing conclusions.";
+      } else {
+        model.description = "Rows were returned but not in the expected format. Inspect the raw response or check the council dataset.";
       }
       model.notices.push(`${count} ${count === 1 ? "row" : "rows"} returned at offset ${offset}; ${total === undefined ? "matching total not reported" : `${total} matching in the dataset`}.`);
     }
@@ -163,7 +184,11 @@ export function renderResultView(container, model) {
   container.replaceChildren(element("h4", model.title), element("p", model.description, "result-description"));
   if (model.notices.length) {
     const notices = element("ul", undefined, "result-notices");
-    notices.append(...model.notices.map((notice) => element("li", notice)));
+    notices.append(...model.notices.map((notice, index) => {
+      const item = element("li", notice);
+      if (index === model.csvNotice) item.dataset.notice = "csv-date";
+      return item;
+    }));
     container.append(notices);
   }
   for (const group of model.tables) {
@@ -191,9 +216,9 @@ export function renderResultView(container, model) {
   }
   container.append(provenance);
   const { url, councilDataset } = model.provenance;
-  for (const [href, label, name] of [[url, url, `${url} (open the source response)`], [councilDataset, "Open the council’s Bring Banks DLR dataset"]]) {
+  for (const [href, label, name, action] of [[url, url, `${url} (open the source response)`, "open_source"], [councilDataset, "Open the council’s Bring Banks DLR dataset", undefined, "open_council_dataset"]]) {
     if (!href) continue;
-    const link = element("a", label); link.href = href; link.rel = "noreferrer"; link.dataset.resultAction = "open_source";
+    const link = element("a", label); link.href = href; link.rel = "noreferrer"; link.dataset.resultAction = action;
     if (name) link.setAttribute("aria-label", name);
     container.append(link);
   }

@@ -22,6 +22,7 @@ Select example → Run query → Read result → Check source → Choose next st
 | `ireland_query_completed`, `outcome: error` | A request or tool failure reached the website | All provider failures or all visitors' attempts |
 | `ireland_result_action`, `action: inspect_raw` | A visitor selected the raw response control | That the response was understood |
 | `ireland_result_action`, `action: open_source` | A visitor selected the result's source link | That the source page loaded or answered the question |
+| `ireland_result_action`, `action: open_council_dataset` | A visitor selected the council dataset link on a Bring Banks result | That the council page loaded or answered the question |
 | `ireland_result_action`, `action: connect` | A visitor selected the result's connection control | A completed installation or successful MCP connection |
 | `ireland_install_action`, `action: copy|open` | Configuration was copied or an editor link was selected | A working client connection |
 

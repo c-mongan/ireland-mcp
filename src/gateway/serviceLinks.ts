@@ -94,10 +94,64 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
   }
 ];
 
+const normalise = (query: string) => query.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+  .replace(/[’']s\b/g, " is").replace(/[’']t\b/g, " not");
+
+function matching(query: string | undefined, records: typeof serviceRecords) {
+  return query === undefined ? records : records.filter(record => record.matches(normalise(query)));
+}
+
+/** Reviewed links only, never throwing; for listings such as the catalogue that forward nothing upstream. */
+export function reviewedServiceLinksFor(query?: string, records = serviceRecords) {
+  return matching(query, records).filter(record => record.reviewed).map(record => record.link);
+}
+
+/** Whether any handoff (reviewed or pending) matches, so the raw query must not be forwarded. */
+export function matchesServiceHandoff(query: string, records = serviceRecords): boolean {
+  return matching(query, records).length > 0;
+}
+
+// Only these words may leave the server once a handoff matches. Everything else (addresses, place and
+// product names, pronouns, batch codes) is dropped, so no personal classifier is needed.
+const TOPIC_TERMS = new Set([
+  "food", "foods", "recall", "recalls", "recalled", "alert", "alerts", "allergen", "allergens", "allergy",
+  "fsai", "safety", "infant", "formula", "water", "drinking", "supply", "supplies", "outage", "outages",
+  "interruption", "interruptions", "disruption", "disruptions", "boil", "notice", "notices", "quality",
+  "uisce", "eireann"
+]);
+const RESEARCH_TERMS = new Set([
+  "statistics", "statistic", "stats", "data", "dataset", "datasets", "figures", "records", "history",
+  "historical", "trend", "trends", "number", "numbers", "count", "counts", "annual", "yearly", "monthly",
+  "act", "acts", "regulation", "regulations", "legislation", "law", "laws", "bill", "bills", "statutory",
+  "directive", "directives", "dail", "seanad", "oireachtas", "debate", "debates", "minister", "ministers",
+  "committee", "committees", "policy", "parliamentary"
+]);
+// A year is kept unless it reads as a house number ("at 2026 Sample Road", "in 2026 Sample Rd.").
+const YEAR = /\b((?:19|20)\d{2})\b(?!\s+(?:[a-z'.-]+\s+){0,4}(?:street|st|road|rd|lane|ln|avenue|ave|place|pl|drive|dr|park|way|terrace|court|close|crescent|grove|square|gardens|estate)\b)/g;
+
+/**
+ * The sanitised query to send to search providers alongside a matched handoff: allow-listed topic and
+ * research words plus years, in order and de-duplicated. Undefined when it has no research word (a year
+ * alone does not count),
+ * in which case only the link is returned.
+ */
+export function providerQuery(query: string): string | undefined {
+  const normalised = normalise(query);
+  const years = new Set([...normalised.matchAll(YEAR)].map((match) => match[1]!));
+  const kept: string[] = [];
+  let research = false;
+  for (const word of normalised.split(/[^a-z0-9]+/)) {
+    const isYear = years.has(word);
+    if (!(TOPIC_TERMS.has(word) || RESEARCH_TERMS.has(word) || isYear) || kept.includes(word)) continue;
+    // A year narrows a research query but is not research by itself ("water off today, 1 December 2026").
+    if (RESEARCH_TERMS.has(word)) research = true;
+    kept.push(word);
+  }
+  return research ? kept.join(" ") : undefined;
+}
+
 export function serviceLinksFor(query?: string, records = serviceRecords) {
-  const normalised = query?.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
-    .replace(/[’']s\b/g, " is").replace(/[’']t\b/g, " not");
-  const matches = normalised === undefined ? records : records.filter(record => record.matches(normalised));
+  const matches = matching(query, records);
   const links = matches.filter(record => record.reviewed).map(record => record.link);
   if (query && matches.length && !links.length) throw new ToolError("NOT_FOUND", "The official service link is pending review.", {
     hint: "Check directly with the publisher. No recall or local supply status has been verified."

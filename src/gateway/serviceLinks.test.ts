@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { fetchServiceLink, serviceLinksFor, serviceRecords } from "./serviceLinks.js";
+import { fetchServiceLink, providerQuery, reviewedServiceLinksFor, serviceLinksFor, serviceRecords } from "./serviceLinks.js";
 
 it("withholds a failed review from both discovery and previously saved result ids", () => {
   const pending = serviceRecords.map(record => ({ ...record, reviewed: false }));
@@ -52,4 +52,27 @@ it("does not replace a water-quality dataset search with an outage handoff", () 
   expect(serviceLinksFor("On Water Street, is the gas supply cut off?")).toEqual([]);
   expect(serviceLinksFor("Was there a water outage in 2024 on Sample Road?")).toEqual([]);
   expect(serviceLinksFor("On Water Rd., is the gas supply cut off?")).toEqual([]);
+});
+
+it.each([
+  ["Has a food product been recalled?", undefined],
+  ["Is there a water outage near me?", undefined],
+  ["My water meter is not working at 12 Example Road", undefined],
+  ["How many times has my water been off at 12 Example Road?", undefined],
+  ["Is the water off today in 2026 Sample Rd.?", undefined],
+  ["food recall statistics 2024", "food recall statistics 2024"],
+  ["food recall regulations", "food recall regulations"],
+  ["Dáil debate on water outages", "dail debate water outages"],
+  ["Water outage statistics for D02 X285 near Mary's house", "water outage statistics"],
+  ["Was batch L1234 of Brand X infant formula recalled in 2025?", undefined],
+  ["How many infant formula recalls by Brand X in 2025? Dataset please", "infant formula recalls 2025 dataset"],
+  ["Show me FSAI food alert figures for my county", "fsai food alert figures"]
+])("sanitises %s for search providers as %s", (query, expected) => {
+  expect(providerQuery(query)).toBe(expected);
+});
+
+it("lists only reviewed links without throwing", () => {
+  const pending = serviceRecords.map(record => ({ ...record, reviewed: false }));
+  expect(reviewedServiceLinksFor("water outage", pending)).toEqual([]);
+  expect(reviewedServiceLinksFor("water outage")).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
 });
