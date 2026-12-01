@@ -63,11 +63,89 @@ interface DatastoreResult {
 const DATASET_ID = /^[a-z0-9][a-z0-9_-]{1,99}$/;
 const RESOURCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function malformedCkan(portal: string): never {
+  throw new ToolError("UPSTREAM_DOWN", `${portal} returned a malformed CKAN response.`, { retryable: false });
+}
+
 function unwrap<T>(body: CkanEnvelope<T>, portal: string): T {
-  if (body.success && body.result !== undefined) return body.result;
+  if (body === null || typeof body !== "object" || Array.isArray(body) || typeof body.success !== "boolean") {
+    malformedCkan(portal);
+  }
+  if (body.success) {
+    if (body.result === undefined || body.result === null) malformedCkan(portal);
+    return body.result;
+  }
   const message = body.error?.message ?? "unknown error";
   if (body.error?.__type?.includes("Not Found")) throw new ToolError("NOT_FOUND", `${portal}: ${message}`);
   throw new ToolError("BAD_ARGS", `${portal} rejected the request: ${message}`.slice(0, 300));
+}
+
+function malformedDatastore(portal: string): never {
+  throw new ToolError("UPSTREAM_DOWN", `${portal} returned a malformed datastore response.`, { retryable: false });
+}
+
+function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, offset: number): DatastoreResult & { records: Array<Record<string, unknown>> } {
+  const value = unwrap(body, portal);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) malformedDatastore(portal);
+  if (value.total !== undefined && (!Number.isSafeInteger(value.total) || value.total < 0)) {
+    malformedDatastore(portal);
+  }
+  if (value.fields !== undefined && (!Array.isArray(value.fields)
+    || value.fields.some((field) => !field || typeof field.id !== "string" || typeof field.type !== "string"))) {
+    malformedDatastore(portal);
+  }
+  if (!Array.isArray(value.records)
+    || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
+    malformedDatastore(portal);
+  }
+  if (value.total !== undefined && ((value.records.length > 0 && offset + value.records.length > value.total)
+    || (offset < value.total && value.records.length === 0))) {
+    malformedDatastore(portal);
+  }
+  return { ...value, records: value.records };
+}
+
+function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
+  const value = unwrap(body, portal);
+  const stringOrNull = (field: unknown) => field === undefined || field === null || typeof field === "string";
+  const validResource = (resource: unknown) => {
+    if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return false;
+    const item = resource as Record<string, unknown>;
+    return typeof item.id === "string" && item.id.length > 0
+      && stringOrNull(item.name) && stringOrNull(item.format) && stringOrNull(item.url)
+      && stringOrNull(item.description) && stringOrNull(item.last_modified)
+      && (item.datastore_active === undefined || typeof item.datastore_active === "boolean");
+  };
+  if (value === null || typeof value !== "object" || Array.isArray(value)
+    || !value.id || typeof value.id !== "string"
+    || !value.name || typeof value.name !== "string"
+    || !value.title || typeof value.title !== "string"
+    || !stringOrNull(value.notes) || !stringOrNull(value.license_title)
+    || !stringOrNull(value.license_url) || !stringOrNull(value.metadata_modified)
+    || (value.resources !== undefined && (!Array.isArray(value.resources) || !value.resources.every(validResource)))
+    || (value.tags !== undefined && (!Array.isArray(value.tags)
+      || !value.tags.every((tag) => tag !== null && typeof tag === "object" && typeof tag.name === "string")))
+    || (value.organization !== undefined && value.organization !== null
+      && (typeof value.organization !== "object" || Array.isArray(value.organization)
+        || (value.organization.name !== undefined && typeof value.organization.name !== "string")
+        || (value.organization.title !== undefined && typeof value.organization.title !== "string")))) {
+    malformedCkan(portal);
+  }
+  return value;
+}
+
+function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPackage[] }>, portal: string, rows?: number): { count: number; results: CkanPackage[] } {
+  const value = unwrap(body, portal);
+  if (value === null || typeof value !== "object" || Array.isArray(value)
+    || !Number.isSafeInteger(value.count) || value.count < 0
+    || !Array.isArray(value.results) || value.results.length > value.count
+    || (rows !== undefined && rows > 0 && value.count > 0 && value.results.length === 0)) {
+    malformedCkan(portal);
+  }
+  for (const entry of value.results) {
+    unwrapPackage({ success: true, result: entry }, portal);
+  }
+  return value;
 }
 
 function clip(text: string | null | undefined, max: number): string {
@@ -83,11 +161,6 @@ export function createCkanModule(config: CkanConfig): SourceModule {
   const datasetUrl = (name: string) => `${site}/dataset/${name}`;
   const ex = config.examples ?? DEFAULT_EXAMPLES;
 
-  // CKAN can answer 200 with success:false; reject it inside the loader so it is never cached.
-  const rejectUnsuccessful = (body: CkanEnvelope<unknown>) => {
-    unwrap(body, portal);
-  };
-
   const summarise = (p: CkanPackage) => ({
     id: p.name,
     title: p.title,
@@ -101,15 +174,22 @@ export function createCkanModule(config: CkanConfig): SourceModule {
 
   async function packageSearch(ctx: ToolContext, params: Record<string, string>) {
     const url = `${api}/package_search?${new URLSearchParams(params).toString()}`;
-    const result = await ctx.cachedJson<CkanEnvelope<{ count: number; results: CkanPackage[] }>>(url, ttl, { label: portal, validate: rejectUnsuccessful });
-    return { url, value: unwrap(result.value, portal), cached: result.cached, stale: result.stale };
+    const rows = params.rows === undefined ? undefined : Number(params.rows);
+    const result = await ctx.cachedJson<CkanEnvelope<{ count: number; results: CkanPackage[] }>>(url, ttl, {
+      label: portal,
+      validate: (body) => { unwrapPackageSearch(body, portal, rows); }
+    });
+    return { url, value: unwrapPackageSearch(result.value, portal, rows), cached: result.cached, stale: result.stale };
   }
 
   async function packageShow(ctx: ToolContext, id: string) {
     if (!DATASET_ID.test(id)) throw new ToolError("BAD_ARGS", `Dataset id must be the dataset's URL name, e.g. '${ex.dataset}'.`);
     const url = `${api}/package_show?id=${encodeURIComponent(id)}`;
-    const result = await ctx.cachedJson<CkanEnvelope<CkanPackage>>(url, ttl, { label: portal, validate: rejectUnsuccessful });
-    return { url, value: unwrap(result.value, portal), cached: result.cached, stale: result.stale };
+    const result = await ctx.cachedJson<CkanEnvelope<CkanPackage>>(url, ttl, {
+      label: portal,
+      validate: (body) => { unwrapPackage(body, portal); }
+    });
+    return { url, value: unwrapPackage(result.value, portal), cached: result.cached, stale: result.stale };
   }
 
   const searchTool = defineTool({
@@ -183,9 +263,12 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       if (q) params.set("q", q);
       if (filters && Object.keys(filters).length) params.set("filters", JSON.stringify(filters));
       const url = `${api}/datastore_search?${params.toString()}`;
-      const result = await ctx.cachedJson<CkanEnvelope<DatastoreResult>>(url, ttl, { label: portal, validate: rejectUnsuccessful });
-      const value = unwrap(result.value, portal);
-      const records = value.records ?? [];
+      const result = await ctx.cachedJson<CkanEnvelope<DatastoreResult>>(url, ttl, {
+        label: portal,
+        validate: (body) => { unwrapDatastore(body, portal, offset); }
+      });
+      const value = unwrapDatastore(result.value, portal, offset);
+      const records = value.records;
       return envelope(info, {
         data: {
           total: value.total ?? null,

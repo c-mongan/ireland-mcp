@@ -147,6 +147,59 @@ describe("typed toolsets", () => {
 });
 
 describe("meta tools", () => {
+  it.each([
+    ["Has a food product been recalled?", "Food Safety Authority of Ireland", "https://www.fsai.ie/news-and-alerts/food-alerts", "recall status"],
+    ["Is there a water outage near me?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Has the water supply been cut off at 12 Example Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water is off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water’s off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["MY WATER’S OFF AT 12 EXAMPLE ROAD", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water has gone off", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water is off at 12 Quality Street", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water has been turned off at 12 Power Street", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My tap is dry at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Our water has not been running at 12 Sample Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Dry-taps after a power-cut on Power Street", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Is there a water outage today, 1 December 2026, near 12 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Is the water off at 2026 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Is the water off today in 2026 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Is the water off today in 2026 Sample Rd.?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["I have no running water at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["My water was shut off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"]
+  ])("returns an official handoff offline for %s", async (query, publisher, url, limit) => {
+    let requests = 0;
+    const client = await connectClient(createAppServer(createContext({ fetch: async () => { requests++; throw Error("offline"); } })));
+    try {
+      const call = async (name: string, args: Record<string, string>) => text(await client.callTool({ name, arguments: args }));
+      const catalogue = await call("ireland_catalogue", { text: query });
+      expect(catalogue.service_links).toEqual([expect.objectContaining({ publisher, url, access_mode: "link-only" })]);
+      const { results } = await call("search", { query });
+      expect(results).toEqual([{ id: catalogue.service_links[0].id, url, title: expect.stringContaining("link only") }]);
+      const doc = await call("fetch", { id: results[0].id });
+      expect(doc).toMatchObject({ url, metadata: { access_mode: "link-only", publisher, coverage: expect.any(String), last_link_check: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
+      expect(doc.text).toContain(limit);
+      expect(requests).toBe(0);
+    } finally { await client.close(); }
+  });
+
+  it("keeps dataset and handoff guidance when a catalogue text filter matches both", () => {
+    const card = sourceModules.find((module) => module.info.id === "cso")!.card;
+    const catalogue = catalogueOf([{ ...demoModule, card, summary: "Food alerts statistics" }], { text: "food alerts statistics" });
+    expect(catalogue).toMatchObject({
+      count: 1,
+      service_links: [{ id: "official-service:food-alerts" }]
+    });
+    expect(catalogue.next).toContain("ireland_describe");
+    expect(catalogue.next).toContain("then ireland_call");
+    expect(catalogue.next).toContain("Open the publisher link");
+  });
+
+  it("does not confuse enforcement orders or electricity outages with service handoffs", () => {
+    for (const text of ["FSAI enforcement orders", "electricity outage", "car recall", "Was the water quality monitoring station shut off in 2024?", "Was the electricity shut off at the water treatment plant?", "Historical water outage records in Dublin in 2024", "Was there a water outage in Dublin in 2024?", "Water supply interruptions in Dublin in 2024", "At the water pump, was the electricity shut off?", "On Water Street, is the gas supply cut off?", "On Water Rd., is the gas supply cut off?", "Was there a water outage in 2024 on Sample Road?"]) {
+      expect(catalogueOf(appModules().modules, { text })).not.toHaveProperty("service_links");
+    }
+  });
+
   it("catalogue groups every source by domain with its operations", async () => {
     const client = await connectClient(createAppServer(ctx));
     const all = text(await client.callTool({ name: "ireland_catalogue", arguments: {} }));

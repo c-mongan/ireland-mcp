@@ -1,0 +1,55 @@
+import { expect, it } from "vitest";
+import { fetchServiceLink, serviceLinksFor, serviceRecords } from "./serviceLinks.js";
+
+it("withholds a failed review from both discovery and previously saved result ids", () => {
+  const pending = serviceRecords.map(record => ({ ...record, reviewed: false }));
+  expect(() => serviceLinksFor("water outage", pending)).toThrow(/pending review/);
+  expect(() => fetchServiceLink("official-service:water-supply", pending)).toThrow(/No reviewed official service link/);
+  expect(serviceLinksFor("water quality statistics", pending)).toEqual([]);
+});
+
+it.each([
+  "Is there a water outage near 12 Example Road?",
+  "Has the water supply been cut off at 12 Example Road?",
+  "Why has my water been disrupted today?",
+  "My water is off at 12 Example Road",
+  "My water's off at 12 Example Road",
+  "My water’s off at 12 Example Road",
+  "MY WATER’S OFF AT 12 EXAMPLE ROAD",
+  "I have no running water at 12 Example Road",
+  "My water was shut off at 12 Example Road",
+  "My water has gone off",
+  "My water has been turned off",
+  "My water went off",
+  "My water shutoff is affecting 12 Example Road",
+  "My water is off at 12 Quality Street",
+  "My water has been turned off at 12 Power Street",
+  "A water outage after a power cut",
+  "My water was shut-off at 12 Example Road",
+  "My tap is dry at 12 Example Road",
+  "The tap has run dry at 12 Example Road",
+  "Our water has not been running at 12 Sample Road",
+  "My water hasn’t been running at 12 Sample Road",
+  "Dry-taps after a power-cut on Power Street",
+  "Power Street: is the water cut off?",
+  "Why are the taps dry near the water works?",
+  "Is there a water outage today, 1 December 2026, near 12 Sample Road?",
+  "Is the water off at 2026 Sample Road?",
+  "Is the water off today in 2026 Sample Road?",
+  "Is the water off today in 2026 Sample Rd.?"
+])("keeps water-supply questions on the official handoff path: %s", (query) => {
+  expect(serviceLinksFor(query)).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
+});
+
+it("does not replace a water-quality dataset search with an outage handoff", () => {
+  expect(serviceLinksFor("Was the water quality monitoring station shut off in 2024?")).toEqual([]);
+  expect(serviceLinksFor("Was the electricity shut off at the water treatment plant?")).toEqual([]);
+  expect(serviceLinksFor("Historical water outage records in Dublin in 2024")).toEqual([]);
+  expect(serviceLinksFor("Was the power shut off at the water plant?")).toEqual([]);
+  expect(serviceLinksFor("Was there a water outage in Dublin in 2024?")).toEqual([]);
+  expect(serviceLinksFor("Water supply interruptions in Dublin in 2024")).toEqual([]);
+  expect(serviceLinksFor("At the water pump, was the electricity shut off?")).toEqual([]);
+  expect(serviceLinksFor("On Water Street, is the gas supply cut off?")).toEqual([]);
+  expect(serviceLinksFor("Was there a water outage in 2024 on Sample Road?")).toEqual([]);
+  expect(serviceLinksFor("On Water Rd., is the gas supply cut off?")).toEqual([]);
+});

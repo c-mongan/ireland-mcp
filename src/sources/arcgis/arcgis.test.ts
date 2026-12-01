@@ -179,16 +179,17 @@ describe("allowlisted ArcGIS sources", () => {
     expect(fetch.calls).toHaveLength(2);
   });
 
-  it("rejects malformed planning statistics from an existing cache entry", async () => {
-    const fetch = fakeFetch([]);
+  it("refreshes malformed planning statistics from an existing cache entry", async () => {
+    const fetch = fakeFetch([{ match: /outStatistics/, body: features([{ applications: 3, residential_units: 7, units_recorded: 2 }]) }]);
     const ctx = createContext({ fetch, store: {
       get: async () => ({ value: { features: [{ attributes: {} }] }, expiresAt: Date.now() + 60_000, storedAt: Date.now() }),
       set: async () => undefined
     } });
     const result = await callTool(planningModule, "planning_stats", { council: "Galway City Council" }, ctx);
-    expect(result.ok).toBe(false);
-    expect(result.body.error.code).toBe("UPSTREAM_DOWN");
-    expect(fetch.calls).toHaveLength(0);
+    expect(result.ok).toBe(true);
+    expect(result.body.data).toMatchObject({ applications: 3, residential_units: 7, units_recorded: 2 });
+    expect(result.body.cached).toBe(false);
+    expect(fetch.calls).toHaveLength(1);
   });
 
   it.each([

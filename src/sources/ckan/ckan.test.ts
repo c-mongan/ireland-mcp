@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, type Route } from "../../../test/helpers/fakeFetch.js";
 import { callTool, fixturePath } from "../../../test/helpers/callTool.js";
+import { TieredCache } from "../../gateway/cache.js";
 import { createContext } from "../../gateway/context.js";
 import { dataGovIeModule } from "../data-gov-ie/index.js";
 import { smartDublinModule } from "../smart-dublin/index.js";
@@ -49,6 +50,121 @@ describe("CKAN modules", () => {
     expect(body.data.fields[0]).toEqual({ name: "Time", type: "timestamp" });
     expect(body.truncated).toBe(true);
     expect(decodeURIComponent(fetch.calls[0]!.url)).toContain('filters={"Time":"2026-01-01T00:00:00"}');
+  });
+
+  it.each([
+    '{"success":true}',
+    '{"success":true,"result":{"total":0}}',
+    '{"success":"false","result":{"records":[],"total":0}}'
+  ])("rejects a malformed CKAN success body: %s", async (payload) => {
+    const malformed = fakeFetch([{ match: /datastore_search/, body: payload }]);
+    const { body } = await callTool(
+      smartDublinModule,
+      "smartdublin_query_datastore",
+      { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577" },
+      malformed
+    );
+    expect(body.error).toMatchObject({ code: "UPSTREAM_DOWN" });
+    expect(body.error.message).toMatch(/malformed (?:CKAN|datastore)/);
+  });
+
+  it("refreshes a fresh malformed datastore entry from an older cache", async () => {
+    const resourceId = "330d9b75-0e85-4c95-b948-58b86acaa577";
+    const url = `https://data.smartdublin.ie/api/3/action/datastore_search?resource_id=${resourceId}&limit=50&offset=0`;
+    const cache = new TieredCache({ now: () => 0 });
+    await cache.getOrLoad(`GET ${url} `, 60_000, async () => ({ success: true, result: { total: 0 } }));
+    const fetch = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"records":[],"total":0}}' }]);
+    const result = await callTool(
+      smartDublinModule,
+      "smartdublin_query_datastore",
+      { resource_id: resourceId },
+      createContext({ cache, fetch })
+    );
+    expect(result.ok).toBe(true);
+    expect(result.body.data).toMatchObject({ records: [], total: 0 });
+    expect(fetch.calls).toHaveLength(1);
+  });
+
+  it("does not cache an incomplete CKAN package response", async () => {
+    let invalid = true;
+    const fetch = fakeFetch([{
+      match: (url) => {
+        if (!url.includes("package_show?id=moby-bikes") || !invalid) return false;
+        invalid = false;
+        return true;
+      },
+      body: '{"success":true,"result":{}}'
+    }, {
+      match: /package_show\?id=moby-bikes/,
+      body: '{"success":true,"result":{"id":"moby-bikes","name":"moby-bikes","title":"Moby Bikes","resources":[]}}'
+    }]);
+    const ctx = createContext({ fetch });
+    const first = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, ctx);
+    expect(first.ok).toBe(false);
+    expect(first.body.error.code).toBe("UPSTREAM_DOWN");
+    const recovered = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, ctx);
+    expect(recovered.ok).toBe(true);
+    expect(recovered.body.url).toBe("https://data.gov.ie/dataset/moby-bikes");
+    expect(fetch.calls).toHaveLength(2);
+  });
+
+  it.each([
+    { notes: 4 },
+    { resources: [null] },
+    { resources: [{ id: "resource", format: 4 }] }
+  ])("rejects malformed nested CKAN package metadata: %j", async (fields) => {
+    const result = {
+      id: "moby-bikes",
+      name: "moby-bikes",
+      title: "Moby Bikes",
+      resources: [],
+      ...fields
+    };
+    const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it("rejects an impossible CKAN package search count", async () => {
+    const result = {
+      count: 0,
+      results: [{ id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", resources: [] }]
+    };
+    const fetch = fakeFetch([{ match: /package_search/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike" }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it("rejects an empty first package search page with a positive count", async () => {
+    const fetch = fakeFetch([{ match: /package_search/, body: '{"success":true,"result":{"count":1,"results":[]}}' }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike", limit: 1 }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it.each([
+    { total: 2, records: [], offset: 0 },
+    { total: 2, records: [{ _id: 3, value: "x" }], offset: 2 }
+  ])("rejects contradictory datastore pages: $offset", async ({ total, records, offset }) => {
+    const fetch = fakeFetch([{ match: /datastore_search/, body: JSON.stringify({ success: true, result: { total, records } }) }]);
+    const call = await callTool(
+      smartDublinModule,
+      "smartdublin_query_datastore",
+      { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577", offset },
+      fetch
+    );
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it("accepts an exhausted datastore page beyond the matching total", async () => {
+    const fetch = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"total":2,"records":[]}}' }]);
+    const call = await callTool(
+      smartDublinModule,
+      "smartdublin_query_datastore",
+      { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577", offset: 50 },
+      fetch
+    );
+    expect(call.ok).toBe(true);
+    expect(call.body.data).toMatchObject({ total: 2, records: [] });
   });
 
   it("participates in cross-source search and fetch", async () => {
