@@ -199,6 +199,13 @@ describe("TieredCache", () => {
     await expect(cache.getOrLoad("k", 60_000, async () => ({ records: [] }), validate)).resolves.toMatchObject({ value: { records: [] }, cached: false });
   });
 
+  it("refreshes, rather than surfacing, a crash from a different validator than the one the entry passed", async () => {
+    const cache = new TieredCache({ now: () => 1 });
+    await cache.getOrLoad("k", 60_000, async () => ({ records: [] }), () => undefined);
+    const other = (value: { rows?: unknown[] }) => { void value.rows!.length; };
+    await expect(cache.getOrLoad("k", 60_000, async () => ({ rows: [] }), other)).resolves.toMatchObject({ value: { rows: [] }, cached: false });
+  });
+
   it("surfaces a validator crash on an entry that already passed that validator", async () => {
     const cache = new TieredCache({ now: () => 1 });
     let calls = 0;

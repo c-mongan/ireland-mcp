@@ -40,8 +40,14 @@ export class TieredCache {
   private readonly store?: PersistentStore;
   private readonly now: () => number;
   private readonly inflight = new Map<string, Promise<CacheResult<unknown>>>();
-  /** Entries that passed a validator in this process. Others (from the store, or loaded without one) are re-checked. */
-  private readonly validated = new WeakSet<CacheEntry>();
+  /** The validators each entry has passed in this process; an entry from the store or another caller has passed none. */
+  private readonly validated = new WeakMap<CacheEntry, WeakSet<object>>();
+
+  private markValidated(entry: CacheEntry, validate: object) {
+    const passed = this.validated.get(entry) ?? new WeakSet<object>();
+    passed.add(validate);
+    this.validated.set(entry, passed);
+  }
 
   constructor(options: CacheOptions = {}) {
     this.memory = new LRUCache<string, CacheEntry>({
@@ -71,14 +77,14 @@ export class TieredCache {
   private async lookupAndRefresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, validate?: (value: T) => void): Promise<CacheResult<T>> {
     let existing = await this.lookup(key);
     // Re-check every hit. An entry that never passed this validator (from an older deploy's store, or
-    // loaded by a call without one) is refreshed on any failure; for an entry that did pass, only a
-    // ToolError marks bad data and anything else is a validator bug that must surface.
+    // loaded by a call with no or another validator) is refreshed on any failure; for an entry that did
+    // pass it, only a ToolError marks bad data and anything else is a validator bug that must surface.
     if (existing && validate) {
       try {
         validate(existing.value as T);
-        this.validated.add(existing);
+        this.markValidated(existing, validate);
       } catch (error) {
-        if (this.validated.has(existing) && !(error instanceof ToolError)) throw error;
+        if (this.validated.get(existing)?.has(validate) && !(error instanceof ToolError)) throw error;
         this.memory.delete(key);
         existing = undefined;
       }
@@ -95,7 +101,7 @@ export class TieredCache {
       validate?.(value);
       const now = this.now();
       const entry: CacheEntry = { value, expiresAt: now + ttlMs, storedAt: now };
-      if (validate) this.validated.add(entry);
+      if (validate) this.markValidated(entry, validate);
       this.memory.set(key, entry);
       if (this.store) {
         await this.store.set(key, entry).catch(() => undefined);

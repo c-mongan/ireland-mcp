@@ -99,14 +99,15 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, of
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  // CKAN may estimate totals on large tables (total_was_estimated); only an exact total bounds the page,
-  // but an empty first page under a positive estimate is still contradictory.
+  // CKAN may estimate totals on large tables (total_was_estimated); only an exact total bounds the page.
   const estimated = value.total_was_estimated === true;
-  if (value.total !== undefined
-    && ((!estimated && value.records.length > 0 && offset + value.records.length > value.total)
-      || (offset < value.total && value.records.length === 0 && (!estimated || offset === 0)))) {
+  if (value.total !== undefined && !estimated
+    && ((value.records.length > 0 && offset + value.records.length > value.total)
+      || (offset < value.total && value.records.length === 0))) {
     malformedDatastore(portal);
   }
+  // An empty first page means nothing matched, whatever the estimate said.
+  if (estimated && offset === 0 && value.records.length === 0) return { ...value, total: 0, records: value.records };
   return { ...value, records: value.records };
 }
 
@@ -140,6 +141,11 @@ function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPac
   const orgName = isRecord(value.organization) ? optionalString(value.organization.name) ?? "" : "";
   const orgTitle = isRecord(value.organization) ? optionalString(value.organization.title) || orgName : "";
   const title = optionalString(value.title);
+  // Drop individual bad resources, but a non-array list, or one where nothing survives, is malformed
+  // and must not be cached as a dataset with no resources.
+  if (value.resources !== undefined && value.resources !== null && !Array.isArray(value.resources)) malformedCkan(portal);
+  const resources = Array.isArray(value.resources) ? value.resources.map(sanitiseResource).filter((r): r is CkanResource => r !== undefined) : [];
+  if (Array.isArray(value.resources) && value.resources.length > 0 && resources.length === 0) malformedCkan(portal);
   return {
     id: value.id,
     name: value.name,
@@ -150,7 +156,7 @@ function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPac
     license_url: optionalString(value.license_url),
     metadata_modified: optionalString(value.metadata_modified) ?? undefined,
     organization: orgTitle ? { name: orgName, title: orgTitle } : null,
-    resources: Array.isArray(value.resources) ? value.resources.map(sanitiseResource).filter((r): r is CkanResource => r !== undefined) : [],
+    resources,
     tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is { name: string } => isRecord(tag) && typeof tag.name === "string") : []
   };
 }
@@ -172,8 +178,9 @@ function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPa
       if (!(error instanceof ToolError)) throw error;
     }
   }
-  // A page where nothing survives is not an empty result and must not be cached as one.
-  if (value.results.length > 0 && results.length === 0) malformedCkan(portal);
+  // When the whole result set is malformed it is not an empty result and must not be cached as one; a
+  // fully malformed page of a larger result set is returned empty, with the skip count and truncation.
+  if (value.results.length > 0 && results.length === 0 && value.results.length >= value.count) malformedCkan(portal);
   return { ...value, results, ...(results.length < value.results.length ? { skipped: value.results.length - results.length } : {}) };
 }
 
@@ -235,15 +242,14 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       const fq = [organization ? `organization:${organization}` : "", format ? `res_format:"${format}"` : ""].filter(Boolean).join(" AND ");
       const result = await packageSearch(ctx, { q: query, rows: String(Math.min(limit, 1000)), ...(fq ? { fq } : {}) });
       const { items, truncated } = bound(result.value.results.map(summarise), limit);
-      // Skipped malformed datasets are neither returned nor available on a later page.
+      // total is the portal's own count; skipped malformed datasets are reported separately.
       const skipped = result.value.skipped ?? 0;
-      const total = Math.max(result.value.count - skipped, items.length);
       return envelope(info, {
-        data: { total, datasets: items, ...(skipped ? { skipped_malformed: skipped } : {}) },
+        data: { total: result.value.count, datasets: items, ...(skipped ? { skipped_malformed: skipped } : {}) },
         url: `${site}/dataset?q=${encodeURIComponent(query)}`,
         cached: result.cached,
         stale: result.stale,
-        truncated: truncated || total > items.length
+        truncated: truncated || result.value.count > items.length + skipped
       });
     }
   });
@@ -312,7 +318,8 @@ export function createCkanModule(config: CkanConfig): SourceModule {
         cached: result.cached,
         stale: result.stale,
         // An estimated total cannot prove the page is complete; a full page may have more rows.
-        truncated: (value.total ?? 0) > offset + records.length || (value.total_was_estimated === true && records.length >= limit)
+        // An estimated total cannot bound the page, so only a full page signals more rows.
+        truncated: value.total_was_estimated === true ? records.length >= limit : (value.total ?? 0) > offset + records.length
       });
     }
   });

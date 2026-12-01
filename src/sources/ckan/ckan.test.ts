@@ -174,7 +174,7 @@ describe("CKAN modules", () => {
     expect(call.ok).toBe(true);
     expect(call.body.data.datasets.map((d: { id: string }) => d.id)).toEqual(["moby-bikes"]);
     expect(call.body.data.skipped_malformed).toBe(1);
-    expect(call.body.data.total).toBe(1);
+    expect(call.body.data.total).toBe(2);
     expect(call.body.truncated).toBe(false);
   });
 
@@ -193,9 +193,26 @@ describe("CKAN modules", () => {
     expect(call.body.error.code).toBe("UPSTREAM_DOWN");
   });
 
-  it("rejects an empty first datastore page under a positive estimated total", async () => {
+  it("treats an empty first datastore page under an estimated total as no matches", async () => {
     const fetch = fakeFetch([{ match: /datastore_search/, body: '{"success":true,"result":{"records":[],"total":5,"total_was_estimated":true}}' }]);
     const call = await callTool(smartDublinModule, "smartdublin_query_datastore", { resource_id: "330d9b75-0e85-4c95-b948-58b86acaa577" }, fetch);
+    expect(call.ok).toBe(true);
+    expect(call.body.data).toMatchObject({ total: 0, records: [] });
+    expect(call.body.truncated).toBe(false);
+  });
+
+  it("returns an empty, truncated page when every dataset on one page of a larger result is malformed", async () => {
+    const result = { count: 5, results: [{ id: "broken", title: "Broken" }] };
+    const fetch = fakeFetch([{ match: /package_search/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike" }, fetch);
+    expect(call.ok).toBe(true);
+    expect(call.body.data).toMatchObject({ total: 5, datasets: [], skipped_malformed: 1 });
+    expect(call.body.truncated).toBe(true);
+  });
+
+  it.each([{ resources: "none" }, { resources: [null, { format: "CSV" }] }])("rejects a dataset whose resource list is unusable: %j", async (fields) => {
+    const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result: { id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", ...fields } }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
     expect(call.body.error.code).toBe("UPSTREAM_DOWN");
   });
 
