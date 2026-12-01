@@ -47,7 +47,11 @@ export const serviceRecords: ReadonlyArray<{ reviewed: boolean; matches: (query:
 export function serviceLinksFor(query?: string, records = serviceRecords) {
   const normalised = query?.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const matches = normalised === undefined ? records : records.filter(record => record.matches(normalised));
-  return matches.filter(record => record.reviewed).map(record => record.link);
+  const links = matches.filter(record => record.reviewed).map(record => record.link);
+  if (query && matches.length && !links.length) throw new ToolError("NOT_FOUND", "The official service link is pending review.", {
+    hint: "Check directly with the publisher. No recall or local supply status has been verified."
+  });
+  return links;
 }
 
 export function fetchServiceLink(id: string, records = serviceRecords) {

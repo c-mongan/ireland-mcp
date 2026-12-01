@@ -3,7 +3,7 @@ import { fetchServiceLink, serviceLinksFor, serviceRecords } from "./serviceLink
 
 it("withholds a failed review from both discovery and previously saved result ids", () => {
   const pending = serviceRecords.map(record => ({ ...record, reviewed: false }));
-  expect(serviceLinksFor("water outage", pending)).toEqual([]);
+  expect(() => serviceLinksFor("water outage", pending)).toThrow(/pending review/);
   expect(() => fetchServiceLink("official-service:water-supply", pending)).toThrow(/No reviewed official service link/);
   expect(serviceLinksFor("water quality statistics", pending)).toEqual([]);
 });
