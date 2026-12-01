@@ -93,13 +93,23 @@ describe("cross-source tools", () => {
     }
   });
 
-  it("search sanitises an outage question that no handoff matched", async () => {
+  it("search sanitises an outage statistics question and lists the link", async () => {
     const seen: string[] = [];
     const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };
     const { body } = await call(crossSourceTools([recording]), "search", { query: "Water outage statistics for D02 X285 near Mary's house" }, ctx);
     expect(seen).toEqual(["water outage statistics"]);
-    expect(body.results).toEqual([]);
+    expect(body.results).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
   });
+
+  it.each(["On Water Street, is the gas supply cut off?", "Was the electricity shut off at the water treatment plant?", "Was the water quality monitoring station shut off in 2024?", "FSAI enforcement orders", "electricity outage"])(
+    "search forwards a non-handoff question unchanged: %s",
+    async (query) => {
+      const seen: string[] = [];
+      const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };
+      await call(crossSourceTools([recording]), "search", { query }, ctx);
+      expect(seen).toEqual([query]);
+    }
+  );
 
   it("search reports no searchable sources rather than an empty list when a research query has no link", async () => {
     const mutable = (await import("../gateway/serviceLinks.js")).serviceRecords as unknown as Array<{ reviewed: boolean }>;

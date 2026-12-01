@@ -18,7 +18,7 @@ import { exampleArgs, listOperations, operationSchema, shortDescription, type Op
 import { applyBudget, DEFAULT_MAX_TOKENS, MAX_MAX_TOKENS } from "./envelope.js";
 import { ToolError, toToolError } from "./errors.js";
 import { DOMAINS, type AnyTool, type SourceModule, type ToolContext } from "./module.js";
-import { reviewedServiceLinksFor } from "./serviceLinks.js";
+import { matchesServiceHandoff, reviewedServiceLinksFor } from "./serviceLinks.js";
 import { QUERY_LIMITS, queryInputShape, runQuery } from "./query.js";
 import { tableId } from "./table.js";
 import { noopSink, type TelemetrySink } from "./telemetry.js";
@@ -252,6 +252,7 @@ export function catalogueOf(modules: SourceModule[], args: CatalogueArgs = {}) {
   if (count > 0) guidance.push("ireland_describe(source) for the full card, ireland_describe(source, operation) for arguments, then ireland_call. A source-level card can be broader than an operation's; only matching operations are listed.");
   else guidance.push("Nothing matched. Drop a filter, try a related topic, or use search for keywords.");
   if (links.length) guidance.push("Open the publisher link. Ireland MCP does not verify incident or recall status.");
+  else if (args.text && matchesServiceHandoff(args.text)) guidance.push("The official link for this topic is pending review. Check directly with the publisher; no recall or local supply status has been verified.");
   return {
     filters: {
       ...(args.domain ? { domain: args.domain } : {}),

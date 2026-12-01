@@ -60,7 +60,13 @@ it.each([
   ["My water meter is not working at 12 Example Road", undefined],
   ["How many times has my water been off at 12 Example Road?", undefined],
   ["Is the water off today in 2026 Sample Rd.?", undefined],
-  ["food recall statistics 2024", "food recall statistics"],
+  ["food recall statistics 2024", "food recall statistics 2024"],
+  ["food recall statistics for Cork in 2023", "food recall statistics cork 2023"],
+  ["water outage statistics in 2024 Grange Manor", "water outage statistics"],
+  ["Is the water off at flat 3, block 2019 for 2019 Sample Rise statistics", "water statistics"],
+  ["My water was cut off for an unpaid bill at 12 Example Road", undefined],
+  ["My water is off, should I act?", undefined],
+  ["Water Services Act water supply interruptions", "water services act supply interruptions"],
   ["food recall statistics in 2024", "food recall statistics 2024"],
   ["Water off at 2019 Abbey Mews, any Dáil debate?", "water dail debate"],
   ["My water is off at 2024, Sample Road - any statistics?", "water statistics"],
@@ -76,6 +82,23 @@ it.each([
 ])("sanitises %s for search providers as %s", (query, expected) => {
   expect(providerQuery(query)).toBe(expected);
 });
+
+it.each([
+  ["Boil water notice for 12 Example Road Ballymun", "official-service:water-supply"],
+  ["Is my water safe to drink at 12 Example Road", "official-service:water-supply"],
+  ["Why is my water pressure so low at 12 Example Rd", "official-service:water-supply"],
+  ["Is Brand X baby milk recalled? batch L123", "official-service:food-alerts"],
+  ["Recall of Brand X chicken at Tesco Ballymun", "official-service:food-alerts"],
+  ["Water outage statistics for D02 X285 near Mary's house", "official-service:water-supply"]
+])("matches the handoff for %s", (query, id) => {
+  expect(serviceLinksFor(query)).toEqual([expect.objectContaining({ id })]);
+});
+
+it.each(["On Water Street, is the gas supply cut off?", "Was the electricity shut off at the water treatment plant?", "Was the water quality monitoring station shut off in 2024?", "car recall"])(
+  "does not treat %s as a handoff", (query) => {
+    expect(serviceLinksFor(query)).toEqual([]);
+  }
+);
 
 it("matches an address after 'in <number>' with any street suffix as a supply question, not history", () => {
   expect(serviceLinksFor("Is the water off in 2024 Sample Close?")).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
