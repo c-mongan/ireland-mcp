@@ -38,7 +38,9 @@ function isWaterSupplyIssue(query: string): boolean {
     || /\bno (?:running )?water\b/.test(query);
   if (WATER_HARD_DATA_TOPIC.test(query)) return false;
   if (WATER_DATA_LOCATION.test(query) && !localSupply) return false;
-  if (/\b(?:in|during|from|before|through) (?:19|20)\d{2}\b/.test(query) && !localSupply) return false;
+  const historicalDate = /\b(?:in|during|from|before|through) (?:19|20)\d{2}\b/.test(query);
+  const yearAddress = /\b(?:in|during|from|before|through) (?:19|20)\d{2} (?:[a-z'-]+ ){0,4}(?:street|road|lane|avenue|place|drive|park|way|terrace|court)\b/.test(query);
+  if (historicalDate && !yearAddress && !localSupply) return false;
   const namedSupply = /\bwater (?:outage|supply)\b/.test(query);
   return utilityAt < 0 || utilityAt >= subjectAt || localSupply || namedSupply;
 }

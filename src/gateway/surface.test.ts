@@ -162,6 +162,7 @@ describe("meta tools", () => {
     ["Dry-taps after a power-cut on Power Street", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["Is there a water outage today, 1 December 2026, near 12 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["Is the water off at 2026 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
+    ["Is the water off today in 2026 Sample Road?", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["I have no running water at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"],
     ["My water was shut off at 12 Example Road", "Uisce Éireann", "https://www.water.ie/help/supply", "supply status"]
   ])("returns an official handoff offline for %s", async (query, publisher, url, limit) => {

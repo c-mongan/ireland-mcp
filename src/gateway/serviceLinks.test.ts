@@ -34,7 +34,8 @@ it.each([
   "Power Street: is the water cut off?",
   "Why are the taps dry near the water works?",
   "Is there a water outage today, 1 December 2026, near 12 Sample Road?",
-  "Is the water off at 2026 Sample Road?"
+  "Is the water off at 2026 Sample Road?",
+  "Is the water off today in 2026 Sample Road?"
 ])("keeps water-supply questions on the official handoff path: %s", (query) => {
   expect(serviceLinksFor(query)).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
 });
