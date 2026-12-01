@@ -23,17 +23,19 @@ const WATER_ISSUE = new RegExp(`\\b(?:${[
   "low pressure"
 ].join("|")})\\b`);
 const WATER_SUBJECT = /\b(?:water|taps?|uisce eireann)\b/;
-const WATER_DATA_TOPIC = /\b(?:water (?:quality|monitoring|treatment|plant|works|levels?|pollution)|monitoring station|measurements?|readings?|samples?|statistics?|datasets?|historical|history|records?|archive)\b/;
+const WATER_DATA_TOPIC = /\b(?:water (?:quality|monitoring|treatment|plant|works|levels?|pollution)|monitoring station|historical|history|archive|datasets?|statistics?|(?:outage )?records?)\b/;
 const OTHER_UTILITY = /\b(?:electricity|electric|power|gas)\b/;
 
 function isWaterSupplyIssue(query: string): boolean {
-  if (WATER_DATA_TOPIC.test(query) || !WATER_ISSUE.test(query)) return false;
+  if (!WATER_ISSUE.test(query)) return false;
   const subjectAt = query.search(WATER_SUBJECT);
   if (subjectAt < 0) return false;
   const utilityAt = query.search(OTHER_UTILITY);
-  const explicitSupply = /\b(?:my|our) (?:water|tap)\b/.test(query)
+  const explicitSupply = /\b(?:my|our) (?:water|tap)\b/.test(query) || /\b(?:the )?taps?\b/.test(query)
     || /\bwater (?:outage|supply)\b/.test(query)
     || /\bno (?:running )?water\b/.test(query);
+  const historicalYear = /\b(?:19|20)\d{2}\b/.test(query) && !explicitSupply;
+  if (WATER_DATA_TOPIC.test(query) || historicalYear) return false;
   return utilityAt < 0 || utilityAt >= subjectAt || explicitSupply;
 }
 

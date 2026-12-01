@@ -108,6 +108,33 @@ describe("CKAN modules", () => {
     expect(fetch.calls).toHaveLength(2);
   });
 
+  it.each([
+    { notes: 4 },
+    { resources: [null] },
+    { resources: [{ id: "resource", format: 4 }] }
+  ])("rejects malformed nested CKAN package metadata: %j", async (fields) => {
+    const result = {
+      id: "moby-bikes",
+      name: "moby-bikes",
+      title: "Moby Bikes",
+      resources: [],
+      ...fields
+    };
+    const fetch = fakeFetch([{ match: /package_show/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
+  it("rejects an impossible CKAN package search count", async () => {
+    const result = {
+      count: 0,
+      results: [{ id: "moby-bikes", name: "moby-bikes", title: "Moby Bikes", resources: [] }]
+    };
+    const fetch = fakeFetch([{ match: /package_search/, body: JSON.stringify({ success: true, result }) }]);
+    const call = await callTool(dataGovIeModule, "datagov_search_datasets", { query: "bike" }, fetch);
+    expect(call.body.error.code).toBe("UPSTREAM_DOWN");
+  });
+
   it("participates in cross-source search and fetch", async () => {
     const ctx = createContext({ fetch: fakeFetch(routes) });
     const hits = await smartDublinModule.search!("bike", 2, ctx);

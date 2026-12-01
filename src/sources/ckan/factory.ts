@@ -106,11 +106,28 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string): D
 
 function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
   const value = unwrap(body, portal);
+  const stringOrNull = (field: unknown) => field === undefined || field === null || typeof field === "string";
+  const validResource = (resource: unknown) => {
+    if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return false;
+    const item = resource as Record<string, unknown>;
+    return typeof item.id === "string" && item.id.length > 0
+      && stringOrNull(item.name) && stringOrNull(item.format) && stringOrNull(item.url)
+      && stringOrNull(item.description) && stringOrNull(item.last_modified)
+      && (item.datastore_active === undefined || typeof item.datastore_active === "boolean");
+  };
   if (value === null || typeof value !== "object" || Array.isArray(value)
     || !value.id || typeof value.id !== "string"
     || !value.name || typeof value.name !== "string"
     || !value.title || typeof value.title !== "string"
-    || (value.resources !== undefined && !Array.isArray(value.resources))) {
+    || !stringOrNull(value.notes) || !stringOrNull(value.license_title)
+    || !stringOrNull(value.license_url) || !stringOrNull(value.metadata_modified)
+    || (value.resources !== undefined && (!Array.isArray(value.resources) || !value.resources.every(validResource)))
+    || (value.tags !== undefined && (!Array.isArray(value.tags)
+      || !value.tags.every((tag) => tag !== null && typeof tag === "object" && typeof tag.name === "string")))
+    || (value.organization !== undefined && value.organization !== null
+      && (typeof value.organization !== "object" || Array.isArray(value.organization)
+        || (value.organization.name !== undefined && typeof value.organization.name !== "string")
+        || (value.organization.title !== undefined && typeof value.organization.title !== "string")))) {
     malformedCkan(portal);
   }
   return value;
@@ -120,7 +137,7 @@ function unwrapPackageSearch(body: CkanEnvelope<{ count: number; results: CkanPa
   const value = unwrap(body, portal);
   if (value === null || typeof value !== "object" || Array.isArray(value)
     || !Number.isSafeInteger(value.count) || value.count < 0
-    || !Array.isArray(value.results)) {
+    || !Array.isArray(value.results) || value.results.length > value.count) {
     malformedCkan(portal);
   }
   for (const entry of value.results) {
