@@ -85,6 +85,17 @@ function malformedDatastore(portal: string): never {
   throw new ToolError("UPSTREAM_DOWN", `${portal} returned a malformed datastore response.`, { retryable: false });
 }
 
+/** CKAN booleans sometimes arrive as strings; "true"/"false" in any case count, anything else is unknown. */
+function flag(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const lower = value.trim().toLowerCase();
+    if (lower === "true") return true;
+    if (lower === "false") return false;
+  }
+  return undefined;
+}
+
 function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, offset: number): DatastoreResult & { records: Array<Record<string, unknown>> } {
   const value = unwrap(body, portal);
   if (value === null || typeof value !== "object" || Array.isArray(value)) malformedDatastore(portal);
@@ -99,15 +110,17 @@ function unwrapDatastore(body: CkanEnvelope<DatastoreResult>, portal: string, of
     || value.records.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
     malformedDatastore(portal);
   }
-  // CKAN may estimate totals on large tables (total_was_estimated), so more rows than an estimate is fine;
-  // an empty page below the (estimated) total is still contradictory.
-  const estimated = value.total_was_estimated === true;
-  if (value.total !== undefined
-    && ((!estimated && value.records.length > 0 && offset + value.records.length > value.total)
+  // An exact total bounds the page both ways. CKAN may estimate totals on large tables
+  // (total_was_estimated): more rows than the estimate is fine, and an empty later page is a valid end of
+  // table, but an empty first page under a positive estimate is contradictory.
+  const estimated = flag(value.total_was_estimated) === true;
+  if (value.total !== undefined && (estimated
+    ? offset === 0 && value.total > 0 && value.records.length === 0
+    : (value.records.length > 0 && offset + value.records.length > value.total)
       || (offset < value.total && value.records.length === 0))) {
     malformedDatastore(portal);
   }
-  return { ...value, records: value.records };
+  return { ...value, total_was_estimated: estimated, records: value.records };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -116,7 +129,7 @@ const optionalString = (value: unknown) => (typeof value === "string" ? value : 
 
 function sanitiseResource(resource: unknown): CkanResource | undefined {
   if (!isRecord(resource) || typeof resource.id !== "string" || !resource.id) return undefined;
-  const active = resource.datastore_active;
+  const active = flag(resource.datastore_active);
   return {
     id: resource.id,
     name: optionalString(resource.name),
@@ -124,13 +137,14 @@ function sanitiseResource(resource: unknown): CkanResource | undefined {
     url: optionalString(resource.url),
     description: optionalString(resource.description),
     last_modified: optionalString(resource.last_modified),
-    ...(active === true || active === "true" ? { datastore_active: true } : active === false || active === "false" ? { datastore_active: false } : {})
+    ...(active === undefined ? {} : { datastore_active: active })
   };
 }
 
 /**
- * A package needs a usable id and URL name. Optional fields of the wrong type are dropped (null), never
- * passed through, so one odd field does not hide an otherwise valid dataset.
+ * A package needs a usable id and URL name. Optional fields of the wrong type are dropped (null) and
+ * unusable resources or tags are skipped, but a resource list that is not an array, or in which no
+ * resource is usable, makes the package malformed rather than a dataset with no resources.
  */
 function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
   const value: unknown = unwrap(body, portal);
