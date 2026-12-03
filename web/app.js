@@ -1,7 +1,7 @@
 import { initIrelandCube } from "./ireland-cube.js?v=20261013-redesign-v2";
 import { initDemoPlayer } from "./demo-player.js?v=20261013-preview";
-import { createAnalytics } from "./analytics.js?v=20261026-page-views";
-import { BRING_BANKS_RESOURCE, buildResultView, decodeToolPayload, isBringBanksQuery, renderResultView } from "./result-view.js?v=20261118-bring-banks";
+import { createAnalytics } from "./analytics.js?v=20261201-council-action";
+import { BRING_BANKS_RESOURCE, buildResultView, councilProvenance, csvDateNotices, decodeToolPayload, isBringBanksQuery, renderResultView } from "./result-view.js?v=20261201-bring-banks-r7";
 
 const MCP_URL = "https://mcp.irishopendata.ie/mcp";
 const STATUS_URL = "https://raw.githubusercontent.com/c-mongan/ireland-mcp/status/status/status.json";
@@ -185,6 +185,7 @@ const endpoint = document.querySelector('meta[name="mcp-endpoint"]')?.content?.t
 $("endpoint-line").textContent = endpoint;
 
 let rpcId = 1;
+let queryToken = 0;
 async function rpc(method, params = {}, { timeoutMs = 30000, retry = true } = {}) {
   const id = rpcId++;
   const readOnly = method === "tools/list" ||
@@ -499,6 +500,7 @@ function payloadFromToolResult(result) {
 }
 
 function clearQueryResult() {
+  queryToken += 1;
   displayedRequest = undefined;
   $("pg-request-label").textContent = "No request has run yet.";
   $("pg-result").textContent = "Choose a sample and run it to inspect the returned data and its source.";
@@ -521,7 +523,7 @@ $("pg-raw-details").querySelector("summary").addEventListener("click", () => {
 });
 document.addEventListener("click", (event) => {
   const action = event.target.closest("[data-result-action]")?.dataset.resultAction;
-  if (displayedRequest && ["open_source", "connect"].includes(action)) analytics.capture("ireland_result_action", { ...displayedRequest, action });
+  if (displayedRequest && ["open_source", "open_council_dataset", "connect"].includes(action)) analytics.capture("ireland_result_action", { ...displayedRequest, action });
 });
 
 async function initLiveStats() {
@@ -613,6 +615,7 @@ $("playground-form").addEventListener("submit", async (event) => {
     return;
   }
   setQueryRunning(true);
+  queryToken += 1;
   status.textContent = "Running…";
   output.textContent = "Waiting for the source response…";
   $("pg-result").textContent = "Requesting public data. A first request can take longer while the service starts.";
@@ -625,20 +628,40 @@ $("playground-form").addEventListener("submit", async (event) => {
   $("pg-request-label").textContent = `Request: ${source} · ${operation}`;
   analytics.capture("ireland_query_started", { source, operation });
   let outcome = "error";
+  let elapsed;
   try {
     const result = await rpc("tools/call", { name: "ireland_call", arguments: { source, operation, args, limit: 5, max_tokens: 1400 } });
+    // Time the requested query only, not the optional dataset metadata call below.
+    elapsed = performance.now() - started;
     outcome = result?.isError ? "error" : "ok";
     output.textContent = payloadFromToolResult(result);
     output.classList.toggle("error", Boolean(result?.isError));
     displayedRequest = { source, operation };
-    const dataset = bringBanks && !result?.isError
-      ? await rpc("tools/call", { name: "ireland_call", arguments: { source, operation: "smartdublin_get_dataset", args: { id: "bring-banks-dlr" }, max_tokens: 2000 } }, { timeoutMs: 5000, retry: false })
-        .then((response) => response?.isError ? undefined : decodeToolPayload(response)).catch(() => undefined)
-      : undefined;
-    renderResultView($("pg-result"), buildResultView(decodeToolPayload(result), { source, operation, args, dataset, isError: Boolean(result?.isError) }));
+    const view = { source, operation, args, isError: Boolean(result?.isError) };
+    const fetchDataset = bringBanks && !result?.isError;
+    // Show the rows at once; the council CSV date follows from a second, short metadata call.
+    renderResultView($("pg-result"), buildResultView(decodeToolPayload(result), { ...view, datasetPending: fetchDataset }));
     $("pg-result").dataset.state = result?.isError ? "error" : "success";
     $("pg-raw-details").open = Boolean(result?.isError);
-    status.textContent = result?.isError ? "Query failed. The source returned an error." : `Response received · ${new Intl.NumberFormat("en-IE").format(Math.round(performance.now() - started))} ms`;
+    status.textContent = result?.isError ? "Query failed. The source returned an error." : `Response received · ${new Intl.NumberFormat("en-IE").format(Math.round(elapsed))} ms`;
+    if (fetchDataset) {
+      // Not awaited: the form is usable again at once, and a newer query's result is never overwritten.
+      const token = queryToken;
+      rpc("tools/call", { name: "ireland_call", arguments: { source, operation: "smartdublin_get_dataset", args: { id: "bring-banks-dlr" }, max_tokens: 2000 } }, { timeoutMs: 5000, retry: false })
+        .then((response) => response?.isError ? undefined : decodeToolPayload(response)).catch(() => undefined)
+        .then((dataset) => {
+          // Update only the date notice, so focus, table scroll and the live region's reading are kept.
+          const notice = $("pg-result").querySelector('[data-notice="csv-date"]');
+          if (token !== queryToken || !notice) return;
+          const [csvDate, ...extra] = csvDateNotices(dataset);
+          notice.textContent = csvDate;
+          for (const [key, value] of Object.entries(councilProvenance(dataset))) {
+            const detail = $("pg-result").querySelector(`[data-provenance="${key}"]`);
+            if (detail) detail.textContent = value;
+          }
+          notice.after(...extra.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
+        });
+    }
   } catch (error) {
     outcome = "error";
     output.textContent = error instanceof Error ? error.message : String(error);
@@ -649,7 +672,7 @@ $("playground-form").addEventListener("submit", async (event) => {
     $("pg-raw-details").open = true;
     status.textContent = "Query failed. You can try again.";
   } finally {
-    analytics.capture("ireland_query_completed", { source, operation, outcome, duration_ms: performance.now() - started });
+    analytics.capture("ireland_query_completed", { source, operation, outcome, duration_ms: elapsed ?? performance.now() - started });
     setQueryRunning(false);
   }
 });

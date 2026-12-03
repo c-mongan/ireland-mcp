@@ -14,7 +14,7 @@ describe("first-use analytics property projection", () => {
     expect(safeProperties("ireland_query_started", { ...labels, ...privateFields, outcome: "ok", duration_ms: 50 }, operations)).toEqual(labels);
   });
 
-  it.each(["inspect_raw", "open_source", "connect"])("permits only the %s result action and finite labels", (action) => {
+  it.each(["inspect_raw", "open_source", "open_council_dataset", "connect"])("permits only the %s result action and finite labels", (action) => {
     expect(safeProperties("ireland_result_action", { ...labels, action, ...privateFields }, operations)).toEqual({ ...labels, action });
   });
 

@@ -194,6 +194,27 @@ describe("meta tools", () => {
     expect(catalogue.next).toContain("Open the publisher link");
   });
 
+  it("keeps the no-match hint beside a handoff and lists no links for a text filter without usable words", () => {
+    const matched = catalogueOf(appModules().modules, { text: "zzqx food recall" });
+    expect(matched).toMatchObject({ count: 0, service_links: [{ id: "official-service:food-alerts" }] });
+    expect(matched.next).toContain("Nothing matched");
+    expect(matched.next).toContain("Open the publisher link");
+    expect(catalogueOf(appModules().modules, { text: "?" })).not.toHaveProperty("service_links");
+  });
+
+  it("tells the caller to check with the publisher when the matching link is pending review", async () => {
+    const mutable = (await import("./serviceLinks.js")).serviceRecords as unknown as Array<{ reviewed: boolean }>;
+    const original = mutable.map((record) => record.reviewed);
+    try {
+      for (const record of mutable) record.reviewed = false;
+      const catalogue = catalogueOf(appModules().modules, { text: "Is my water off at 12 Example Road?" });
+      expect(catalogue).not.toHaveProperty("service_links");
+      expect(catalogue.next).toContain("pending review");
+    } finally {
+      mutable.forEach((record, i) => { record.reviewed = original[i]!; });
+    }
+  });
+
   it("does not confuse enforcement orders or electricity outages with service handoffs", () => {
     for (const text of ["FSAI enforcement orders", "electricity outage", "car recall", "Was the water quality monitoring station shut off in 2024?", "Was the electricity shut off at the water treatment plant?", "Historical water outage records in Dublin in 2024", "Was there a water outage in Dublin in 2024?", "Water supply interruptions in Dublin in 2024", "At the water pump, was the electricity shut off?", "On Water Street, is the gas supply cut off?", "On Water Rd., is the gas supply cut off?", "Was there a water outage in 2024 on Sample Road?"]) {
       expect(catalogueOf(appModules().modules, { text })).not.toHaveProperty("service_links");

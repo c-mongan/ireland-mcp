@@ -53,6 +53,84 @@ describe("cross-source tools", () => {
     expect(body.results.map((r: { id: string }) => r.id)).toEqual(["a:x-0", "b:x-0", "a:x-1", "a:x-2"]);
   });
 
+  it("search returns only the link for a handoff question without research words, and calls no source", async () => {
+    const seen: string[] = [];
+    const counting: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };
+    for (const query of ["Has a food product been recalled?", "My water is off at 12 Example Road", "My water meter is not working at 12 Example Road"]) {
+      const { ok, body } = await call(crossSourceTools([counting]), "search", { query }, ctx);
+      expect(ok).toBe(true);
+      expect(body.results).toEqual([expect.objectContaining({ id: expect.stringMatching(/^official-service:/) })]);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it("search sends only the sanitised topic and research words beside the link", async () => {
+    const seen: string[] = [];
+    const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return [{ id: `a:${q}`, title: q, url: "https://a.example/" }]; } };
+    const { body } = await call(crossSourceTools([recording]), "search", { query: "Water supply interrupted at D02 X285 near Mary's house: any Dáil debate?" }, ctx);
+    expect(seen).toEqual(["water supply dail debate"]);
+    expect(body.results.map((r: { id: string }) => r.id)).toEqual(["official-service:water-supply", "a:water supply dail debate"]);
+  });
+
+  it("search still returns the link when every source fails for a sanitised research query", async () => {
+    const { ok, body } = await call(crossSourceTools([fakeModule("c", 1, true)]), "search", { query: "food recall statistics" }, ctx);
+    expect(ok).toBe(true);
+    expect(body.results).toEqual([expect.objectContaining({ id: "official-service:food-alerts" })]);
+  });
+
+  it("search withholds a pending-review link: research queries search without it, others fail closed", async () => {
+    const mutable = (await import("../gateway/serviceLinks.js")).serviceRecords as unknown as Array<{ reviewed: boolean }>;
+    const original = mutable.map((record) => record.reviewed);
+    try {
+      for (const record of mutable) record.reviewed = false;
+      const research = await call(crossSourceTools([fakeModule("a", 1)]), "search", { query: "food recall statistics" }, ctx);
+      expect(research.body.results.map((r: { id: string }) => r.id)).toEqual(["a:food recall statistics-0"]);
+      const status = await call(crossSourceTools([fakeModule("a", 1)]), "search", { query: "Has a food product been recalled?" }, ctx);
+      expect(status.ok).toBe(false);
+      expect(status.body.error.code).toBe("NOT_FOUND");
+    } finally {
+      mutable.forEach((record, i) => { record.reviewed = original[i]!; });
+    }
+  });
+
+  it("search sanitises an outage statistics question and lists the link", async () => {
+    const seen: string[] = [];
+    const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };
+    const { body } = await call(crossSourceTools([recording]), "search", { query: "Water outage statistics for D02 X285 near Mary's house" }, ctx);
+    expect(seen).toEqual(["water outage statistics"]);
+    expect(body.results).toEqual([expect.objectContaining({ id: "official-service:water-supply" })]);
+  });
+
+  it.each(["On Water Street, is the gas supply cut off?", "Was the electricity shut off at the water treatment plant?", "Was the water quality monitoring station shut off in 2024?", "FSAI enforcement orders", "electricity outage"])(
+    "search forwards a non-handoff question unchanged: %s",
+    async (query) => {
+      const seen: string[] = [];
+      const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };
+      await call(crossSourceTools([recording]), "search", { query }, ctx);
+      expect(seen).toEqual([query]);
+    }
+  );
+
+  it("search reports no searchable sources rather than an empty list when a research query has no link", async () => {
+    const mutable = (await import("../gateway/serviceLinks.js")).serviceRecords as unknown as Array<{ reviewed: boolean }>;
+    const original = mutable.map((record) => record.reviewed);
+    try {
+      for (const record of mutable) record.reviewed = false;
+      const { ok, body } = await call(crossSourceTools([]), "search", { query: "food recall statistics" }, ctx);
+      expect(ok).toBe(false);
+      expect(body.error.message).toContain("No searchable sources");
+    } finally {
+      mutable.forEach((record, i) => { record.reviewed = original[i]!; });
+    }
+  });
+
+  it("search forwards an unrelated query unchanged", async () => {
+    const seen: string[] = [];
+    const recording: SourceModule = { ...fakeModule("a", 1), search: async (q) => { seen.push(q); return []; } };
+    await call(crossSourceTools([recording]), "search", { query: "housing bill 2024" }, ctx);
+    expect(seen).toEqual(["housing bill 2024"]);
+  });
+
   it("search answers within the per-source deadline when one source hangs", async () => {
     vi.useFakeTimers();
     try {

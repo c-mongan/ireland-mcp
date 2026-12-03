@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_LIMIT, envelope, type SourceInfo } from "../gateway/envelope.js";
 import { ToolError, toToolError } from "../gateway/errors.js";
-import { fetchServiceLink, serviceLinksFor } from "../gateway/serviceLinks.js";
+import { fetchServiceLink, matchesServiceHandoff, providerQuery, reviewedServiceLinksFor, serviceLinksFor } from "../gateway/serviceLinks.js";
 import { reportSearchOutcomes, type SearchOutcome } from "../gateway/telemetry.js";
 import { defineTool, type AnyTool, type SearchHit, type SourceModule, type ToolContext } from "../gateway/module.js";
 import { boundariesAt, geohiveInfo, locatePlace } from "../sources/geohive/index.js";
@@ -61,29 +61,39 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
   const search = defineTool({
     name: "search",
     title: "Search Irish public data",
-    description: `Search across ${searchable.map((m) => m.info.name).join(", ")}. Food alerts and water outages return official links only. Pass result ids to fetch.`,
+    description: `Search across ${searchable.map((m) => m.info.name).join(", ")}. Matched food alert and water outage questions return an official link; only their topic and research words are searched. Pass result ids to fetch.`,
     raw: true,
     inputSchema: { query: z.string().min(1).max(200).describe("What to look for, e.g. 'population by county' or 'housing bill 2024'.") },
     handler: async ({ query }, ctx) => {
-      // Do not forward location or product details to unrelated search providers.
-      const links = serviceLinksFor(query);
-      if (links.length) return { results: links.map(({ id, task, url }) => ({ id, title: `${task} (link only)`, url })) };
+      // A question that matches a food-alert or water-outage handoff never reaches search providers raw:
+      // only its allow-listed topic and research words and adjacent years do (no place names, so the search is national), and only when it asks for
+      // research (figures, law, debates); otherwise only the link is returned.
+      let providerText = query;
+      let links: Array<{ id: string; title: string; url: string }> = [];
+      if (matchesServiceHandoff(query)) {
+        const safe = providerQuery(query);
+        // A pending-review link is withheld; without a research query there is nothing safe to return.
+        links = (safe ? reviewedServiceLinksFor(query) : serviceLinksFor(query))
+          .map(({ id, task, url }) => ({ id, title: `${task} (link only)`, url }));
+        if (!safe || (!searchable.length && links.length)) return { results: links };
+        providerText = safe;
+      }
       if (!searchable.length) {
         throw new ToolError("NOT_FOUND", "No searchable sources are enabled on this server.", { hint: "Call list_sources to see which sources are available." });
       }
       const settled = await Promise.allSettled(
-        searchable.map((m) => withTimeout(m.search!(query, DEFAULT_LIMIT / 5, ctx), SEARCH_TIMEOUT_MS, m.info.name))
+        searchable.map((m) => withTimeout(m.search!(providerText, DEFAULT_LIMIT / 5, ctx), SEARCH_TIMEOUT_MS, m.info.name))
       );
       const outcomes = Object.fromEntries(searchable.map((m, i) => [m.info.id, outcomeOf(settled[i]!)]));
       reportSearchOutcomes(outcomes);
-      if (settled.every((s) => s.status === "rejected")) {
+      if (settled.every((s) => s.status === "rejected") && !links.length) {
         throw new ToolError("UPSTREAM_DOWN", `Every search source failed or timed out: ${searchable.map((m) => m.info.name).join(", ")}.`, {
           hint: "Try again in a minute, or use ireland_catalogue to call one source's own search operation."
         });
       }
       const lists = settled.map((s) => (s.status === "fulfilled" ? s.value : ([] as SearchHit[])));
       // ChatGPT's search contract is exactly { results }; slow or failed sources are omitted here and reported in telemetry.
-      return { results: interleave(lists, 20) };
+      return { results: [...links, ...interleave(lists, 20 - links.length)] };
     }
   });
 

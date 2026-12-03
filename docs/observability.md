@@ -44,13 +44,13 @@ All events have `schema_version: 1`, `surface: mcp|web`, and the three privacy p
 | `ireland_page_viewed` | `path: /|_OTHER`, `referrer: direct|internal|google|bing|duckduckgo|github|reddit|x|linkedin|hn|chatgpt|claude|other`, `utm_source` label, `viewport: mobile|tablet|desktop` |
 | `ireland_query_started` | `source`, `operation` |
 | `ireland_query_completed` | `source`, `operation`, `outcome: ok|error`, `duration_ms` |
-| `ireland_result_action` | `source`, `operation`, `action: inspect_raw|open_source|connect` |
+| `ireland_result_action` | `source`, `operation`, `action: inspect_raw|open_source|open_council_dataset|connect` |
 | `ireland_install_action` | `client: vscode|cursor|claude|chatgpt|copilot|gemini|windsurf|generic|endpoint`, `action: select|copy|open` |
 | `ireland_theme_changed` | `theme: light|dark` |
 
 The backend accepts labels from the deployed source registry. The website accepts labels from its maintained static catalogue. Valid error codes are `UPSTREAM_DOWN`, `NOT_FOUND`, `BAD_ARGS`, `RATE_LIMITED`, `NOT_CONFIGURED`, and `_OTHER`. Durations are rounded to whole milliseconds and limited to 0–120,000 ms. Backend capture covers executed source tools; it does not count every HTTP request or rejected request.
 
-The website records `ireland_query_started` once when a visitor submits valid query arguments, before the request begins. It records result actions only after a visitor selects a control for the displayed result. `inspect_raw` opens the raw response; `open_source` selects its public source link; `connect` selects its connection control. These events use the displayed result's source and operation, not later edits to the query form. An invalid result action is rejected. No source URL or response content is included.
+The website records `ireland_query_started` once when a visitor submits valid query arguments, before the request begins. It records result actions only after a visitor selects a control for the displayed result. `inspect_raw` opens the raw response; `open_source` selects its public source link; `open_council_dataset` selects the council dataset link shown with Bring Banks results; `connect` selects its connection control. These events use the displayed result's source and operation, not later edits to the query form. An invalid result action is rejected. No source URL or response content is included.
 
 Query attempts, technical success, and result actions are candidate measures of first use. They do not establish that the result answered a visitor's question. `connect` does not prove a successful MCP connection. See [product validation](product-validation.md) for the hypothesis and evidence limits. The added events preserve `schema_version: 1` and all existing event properties.
 
