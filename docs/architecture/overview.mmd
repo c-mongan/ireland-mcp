@@ -1,0 +1,32 @@
+%% Ireland MCP: system overview. Source: src/functions/, src/cli.ts, src/registry.ts, infra/.
+flowchart LR
+  subgraph Clients
+    AI["AI assistants<br/>Claude, ChatGPT, Copilot"]
+    WEB["irishopendata.ie<br/>playground (web/app.js)"]
+    LOCAL["Local stdio client<br/>npx ireland-mcp"]
+  end
+
+  subgraph Azure["Azure Functions Flex app (infra/service.bicep)"]
+    MCP["/mcp and /mcp/x/{source}<br/>src/functions/mcp.ts"]
+    HZ["/healthz<br/>src/functions/healthz.ts"]
+    TIMERS["Timers: PPR index,<br/>legal sync"]
+  end
+
+  CLI["stdio entry<br/>src/cli.ts"]
+  GW["Gateway<br/>src/gateway/"]
+  SRC["39 source adapters<br/>src/sources/&lt;id&gt;/"]
+  STORE[("Azure Storage<br/>mcpcache table + blobs")]
+  UP["Official public APIs<br/>CSO, Met Éireann, Oireachtas, ..."]
+  OBS["Optional telemetry<br/>App Insights, PostHog"]
+
+  AI -->|Streamable HTTP POST| MCP
+  WEB -->|JSON-RPC POST| MCP
+  LOCAL --> CLI
+  MCP --> GW
+  CLI --> GW
+  GW --> SRC
+  SRC -->|fixed official URLs| UP
+  GW <-->|persistent cache tier| STORE
+  TIMERS --> STORE
+  HZ -.->|deep=1 probes| UP
+  GW -.->|no argument values| OBS

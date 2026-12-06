@@ -1,0 +1,29 @@
+%% Ireland MCP: the tool surface and how each tool reaches a source operation.
+%% Source: src/gateway/server.ts, src/gateway/toolsets.ts, src/registry.ts, src/cross/index.ts
+flowchart LR
+  subgraph Default["Default surface: 9 tools"]
+    CAT["ireland_catalogue"]
+    DESC["ireland_describe"]
+    CALL["ireland_call"]
+    QRY["ireland_query"]
+    ABOUT["ireland_about"]
+    SF["search / fetch<br/>ChatGPT connector shape"]
+    PIN["nearby, ireland_resolve_place<br/>pinned cross tools"]
+  end
+  TS["Typed per-source tools<br/>?toolsets=a,b or /mcp/x/{source}"]
+  OPS["Operation registry<br/>94 operations = 90 source + 4 cross"]
+  TBL["Table loader<br/>10k rows, 25 pages, 64 columns"]
+  FAN["Cross fan-out<br/>per-source deadline"]
+  MOD["SourceModule handlers<br/>src/sources/&lt;id&gt;/index.ts"]
+  RES["Resources ireland://sources/{id}<br/>Prompts: 3"]
+
+  CAT --> OPS
+  DESC --> OPS
+  CALL --> OPS
+  TS --> OPS
+  QRY --> TBL --> OPS
+  SF --> FAN
+  PIN --> FAN
+  FAN --> MOD
+  OPS --> MOD
+  ABOUT -.-> RES

@@ -216,6 +216,26 @@ Need typed tools anyway?
 
 `max_tokens` defaults to about 2,000 output tokens and can be set from 100 to 8,000. Large results return `truncated`, counts and narrowing hints instead of flooding the context.
 
+## How it works
+
+```mermaid
+flowchart LR
+  A["Your assistant"] -->|MCP over HTTP or stdio| B["Ireland MCP gateway<br/>validate, rate limit"]
+  B --> C["Source adapter<br/>fixed official URL"]
+  C --> D{"Cache<br/>memory, then table"}
+  D -- miss --> E["Official public API<br/>CSO, Met Éireann, ..."]
+  E --> D
+  D --> F["Evidence envelope<br/>source, licence, retrieved_at"]
+  F --> A
+```
+
+1. Your assistant calls a tool such as `ireland_call`. The server is stateless: each request gets a fresh MCP server.
+2. The gateway checks the arguments against the operation's schema and routes the call to one of 39 source adapters in `src/sources/`.
+3. The adapter reads a fixed official URL through a shared cache. Calls have timeouts, size caps, one retry for temporary failures and per-source circuit breakers. If the publisher is down and an older copy is cached, that copy is returned and marked `stale: true`.
+4. Every result carries the publisher, source URL, licence, attribution and retrieval time, trimmed to your `max_tokens` budget.
+
+The full map, with diagrams of the request flow, tool surface, sources and deployment, is in [docs/architecture/](docs/architecture/README.md).
+
 ## Hosted or self-hosted
 
 - **Use the hosted endpoint** (`https://mcp.irishopendata.ie/mcp`) unless you have a reason not to. It's free, needs no keys, and the maintainer keeps it running.

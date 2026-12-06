@@ -1,0 +1,29 @@
+%% Ireland MCP: registered sources grouped by the `domain` each module declares.
+%% Source: src/registry.ts (sourceModules), src/sources/*/index.ts. irish-legal registers only when LEGAL_ENABLED=true.
+flowchart TB
+  REG["src/registry.ts<br/>sourceModules + cross"]
+  STATS["stats (9)<br/>cso, census-areas, cib, data-gov-ie,<br/>ecb, eurostat, ncse, pobal, smart-dublin"]
+  ECON["economy (6)<br/>council-budgets, cro, kohesio,<br/>paygap, ted, world-bank"]
+  ENV["environment (6)<br/>met-eireann, epa, opw-water,<br/>marine, gsi, environment-sites"]
+  ENERGY["energy (1)<br/>eirgrid"]
+  LAW["law/politics (5 + 1 optional)<br/>oireachtas, legislation, eu-law,<br/>lobbying, civic-directory, irish-legal*"]
+  PLACE["places/property (7)<br/>geohive, ppr, planning, heritage,<br/>logainm, wikidata, failte-ireland"]
+  TRANS["transport (5)<br/>irish-rail, luas, nta, bikes, tfi-static"]
+  CROSS["cross<br/>nearby, resolve place, snapshot, list_sources"]
+  FACT["Shared factories<br/>ckan/, arcgis/, shared/ csv + xlsx"]
+  KEYS["Operator keys<br/>NTA (Key Vault), Logainm"]
+
+  REG --> STATS
+  REG --> ECON
+  REG --> ENV
+  REG --> ENERGY
+  REG --> LAW
+  REG --> PLACE
+  REG --> TRANS
+  REG --> CROSS
+  FACT -.-> STATS
+  FACT -.-> PLACE
+  FACT -.-> ECON
+  FACT -.-> ENV
+  KEYS -.->|else NOT_CONFIGURED| TRANS
+  KEYS -.-> PLACE
