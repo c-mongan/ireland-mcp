@@ -76,7 +76,8 @@ export interface CustomFamily {
 
 /** A caller-supplied family: each keyword is a title phrase. */
 export function customFamily(keywords: readonly string[]): CustomFamily {
-  return { id: "custom", label: "Custom keywords", patterns: keywords.map(phrasePattern) };
+  // A keyword with no letters or digits folds to nothing and would match almost any title.
+  return { id: "custom", label: "Custom keywords", patterns: keywords.filter((keyword) => fold(keyword).length >= 3).map(phrasePattern) };
 }
 
 /** Role family ids whose phrases appear in the title. Senior, technical and sales titles never match. */

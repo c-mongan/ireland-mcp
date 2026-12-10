@@ -134,7 +134,7 @@ for (const place of PLACES) if (!BY_NAME.has(fold(place.name))) BY_NAME.set(fold
 /** The first row of each county is its county town, used as the county's centre. */
 const COUNTY_CENTRE = new Map<string, Place>();
 for (const place of PLACES) if (!COUNTY_CENTRE.has(fold(place.county))) COUNTY_CENTRE.set(fold(place.county), place);
-/** Longest names first so "Newcastle West" wins over "Cork" style short names inside longer text. */
+/** Longest names first, so a longer name wins when two start at the same position. */
 const NAME_PATTERNS = [...BY_NAME.entries()]
   .sort((a, b) => b[0].length - a[0].length)
   .map(([key, place]) => ({ place, pattern: new RegExp(`(?:^| )${key}(?: |$)`) }));
@@ -147,10 +147,11 @@ const ALIASES: Array<[RegExp, string]> = [
   [/\bport laoise\b/, "portlaoise"]
 ];
 
-const IRELAND = /\bireland\b|\beire\b|\brepublic of ireland\b|\birl\b/;
+const IRELAND = /\bireland\b|\beire\b|\birl\b/;
 const NOT_REPUBLIC = /\bnorthern ireland\b|\bbelfast\b|\bderry\b|\blondonderry\b|\bnew ireland\b/;
-/** Same names abroad: Dublin (Ohio, California), Athens-style clashes are rare but these are common on US boards. */
-const FOREIGN = /\b(?:ohio|oh|california|ca|georgia|ga|texas|tx|usa|united states|us|virginia|va|pennsylvania|pa|ontario|canada|australia|new zealand|uk|united kingdom|england|scotland|wales|jamaica)\b/;
+/** Countries with towns named Dublin, Kildare, Wexford and so on. */
+const NAMESAKE = /\b(?:ohio|oh|california|ca|georgia|ga|texas|tx|usa|united states|us|virginia|va|pennsylvania|pa|ontario|canada|australia|new zealand|jamaica)\b/;
+const FOREIGN = new RegExp(`${NAMESAKE.source}|\\b(?:uk|united kingdom|england|scotland|wales)\\b`);
 
 export interface ResolvedLocation {
   /** True when the text names Ireland or a known Irish place and does not name another country. */
@@ -159,18 +160,41 @@ export interface ResolvedLocation {
   place: Place | null;
 }
 
-/** Finds the Irish place and county named in a free-text location such as "Sandyford, Dublin 18, Ireland". */
-export function resolveLocation(text: string | null | undefined): ResolvedLocation {
-  let folded = fold(text ?? "");
-  if (!folded) return { inIreland: false, county: null, place: null };
+const NOWHERE: ResolvedLocation = { inIreland: false, county: null, place: null };
+
+/** One location, e.g. "Sandyford, Dublin 18, Ireland". `namesakeElsewhere`: the full advert location names a namesake country and not Ireland. */
+function resolvePart(text: string, namesakeElsewhere: boolean): ResolvedLocation {
+  let folded = fold(text);
+  if (!folded) return NOWHERE;
   for (const [pattern, canonical] of ALIASES) if (pattern.test(folded)) folded = `${folded} ${canonical}`;
-  const namesIreland = IRELAND.test(folded) && !NOT_REPUBLIC.test(folded.replace(/republic of ireland/g, ""));
-  const place = NAME_PATTERNS.find((entry) => entry.pattern.test(folded))?.place ?? null;
+  const namesIreland = IRELAND.test(folded) && !NOT_REPUBLIC.test(folded);
+  // The first place named wins ("Cork, Dublin" is Cork); at one position the longest name wins.
+  let place: Place | null = null;
+  let at = Infinity;
+  for (const entry of NAME_PATTERNS) {
+    const index = folded.search(entry.pattern);
+    if (index >= 0 && index < at) {
+      at = index;
+      place = entry.place;
+    }
+  }
   const county = place?.county ?? COUNTY_PATTERNS.find((entry) => entry.pattern.test(folded))?.county ?? null;
   if (!county) return { inIreland: namesIreland, county: null, place: null };
   // "Dublin, OH" and "Kildare, Australia" are not Ireland unless the text also says Ireland.
-  if (!namesIreland && (FOREIGN.test(folded) || NOT_REPUBLIC.test(folded))) return { inIreland: false, county: null, place: null };
+  if (!namesIreland && (namesakeElsewhere || FOREIGN.test(folded) || NOT_REPUBLIC.test(folded))) return NOWHERE;
   return { inIreland: true, county, place };
+}
+
+/**
+ * Finds the Irish place and county in an advert location. Locations separated by ";" are resolved one by
+ * one, so "Dublin, Ireland; Belfast, Northern Ireland" and "London; Dublin; UK" both count as Dublin.
+ */
+export function resolveLocation(text: string | null | undefined): ResolvedLocation {
+  const whole = fold(text ?? "");
+  if (!whole) return NOWHERE;
+  const namesakeElsewhere = NAMESAKE.test(whole) && !IRELAND.test(whole.replace(/northern ireland|new ireland/g, ""));
+  const parts = (text ?? "").split(";").map((part) => resolvePart(part, namesakeElsewhere)).filter((part) => part.inIreland);
+  return parts.find((part) => part.place) ?? parts.find((part) => part.county) ?? parts[0] ?? NOWHERE;
 }
 
 /** Resolves a caller-supplied county or town name. Returns undefined when it is not in the gazetteer. */

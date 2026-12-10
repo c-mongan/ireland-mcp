@@ -59,6 +59,8 @@ const isoDate = (value: unknown): string | null => {
   return Number.isFinite(time) && time > 0 ? new Date(time).toISOString().slice(0, 10) : null;
 };
 const uniq = (parts: string[]) => [...new Set(parts.map((p) => p.trim()).filter(Boolean))];
+/** Employer name shown when neither the feed nor the board list gives one: the board name in title case. */
+export const fallbackCompany = (slug: string): string => titleCase(slug.toLowerCase());
 const titleCase = (slug: string) => slug.split("-").map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w)).join(" ");
 const records = (value: unknown): Array<Record<string, unknown>> =>
   (Array.isArray(value) ? value : value === undefined || value === null || value === "" ? [] : [value]).filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null);
@@ -71,7 +73,7 @@ const xml = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimVa
 
 /** Turns one feed body into adverts. Throws for a body that is not the documented shape, so it is never cached as "no jobs". */
 export function parseBoard(board: Board, body: string): Advert[] {
-  const company = board.company ?? titleCase(board.slug);
+  const company = board.company ?? fallbackCompany(board.slug);
   const make = (key: string, fields: Omit<Advert, "id" | "source" | "company"> & { company?: string }): Advert => ({
     id: `${board.ats}:${board.slug.toLowerCase()}:${key}`,
     title: fields.title.trim(),

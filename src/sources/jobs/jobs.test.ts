@@ -65,7 +65,7 @@ describe("feed parsers (recorded public feeds)", () => {
     expect(adverts.map((a) => a.title)).toEqual(["Manager, Business Development", "Account Executive", "Backend Software Engineer"]);
     expect(adverts[0]).toMatchObject({ company: "Wayflyer", posted: "2026-11-19", source: "ashby" });
     expect(adverts[1]!.location).toContain("Dublin");
-    expect(resolveLocation(adverts[1]!.location).inIreland).toBe(false); // London first, Dublin second, country UK
+    expect(resolveLocation(adverts[1]!.location)).toMatchObject({ inIreland: true, county: "Dublin" }); // London first, Dublin second
   });
 
   it("reads a Personio XML feed: offices, created date and sectioned description", () => {
@@ -159,8 +159,14 @@ describe("matching helpers", () => {
     expect(resolveLocation("Sandyford, Dublin 18, Ireland")).toMatchObject({ inIreland: true, county: "Dublin", place: { name: "Sandyford" } });
     expect(resolveLocation("Little Island, Co. Cork")).toMatchObject({ inIreland: true, county: "Cork", place: { name: "Little Island" } });
     expect(resolveLocation("Dublin 2")).toMatchObject({ inIreland: true, county: "Dublin" });
+    expect(resolveLocation("Cork, Ireland; Dublin")).toMatchObject({ county: "Cork", place: { name: "Cork" } });
+    expect(resolveLocation("Dublin Airport, Co. Dublin")).toMatchObject({ place: { name: "Dublin Airport" } });
     expect(resolveLocation("Co. Kerry")).toMatchObject({ inIreland: true, county: "Kerry", place: null });
     expect(resolveLocation("Remote, Ireland")).toMatchObject({ inIreland: true, county: null });
+    expect(resolveLocation("Dublin, Ireland; Belfast, Northern Ireland")).toMatchObject({ inIreland: true, county: "Dublin" });
+    expect(resolveLocation("London, UK; Dublin")).toMatchObject({ inIreland: true, county: "Dublin" });
+    expect(resolveLocation("Dublin; United States").inIreland).toBe(false);
+    expect(resolveLocation("London, UK; Ireland Locations")).toMatchObject({ inIreland: true, county: null });
     expect(resolveLocation("Dublin, OH").inIreland).toBe(false);
     expect(resolveLocation("Dublin, CA, United States").inIreland).toBe(false);
     expect(resolveLocation("Belfast, Northern Ireland").inIreland).toBe(false);
@@ -257,6 +263,8 @@ describe("jobs_hiring_signals", () => {
     const shown = await callTool(mod, "jobs_hiring_signals", { include_agencies: true, role_families: ["credit_control"], extra_keywords: ["software engineer"] }, ctxFor(fakeFetch(routes), env));
     expect(shown.body.data.companies[0]).toMatchObject({ company: "Acme Recruitment", families: { credit_control: 1, custom: 1 } });
     expect(shown.body.data.role_families).toEqual(["credit_control", "custom"]);
+    const junk = await callTool(mod, "jobs_hiring_signals", { include_agencies: true, role_families: ["credit_control"], extra_keywords: ["+++"] }, ctxFor(fakeFetch(routes), env));
+    expect(junk.body.data.companies[0].families).toEqual({ credit_control: 1 });
   });
 
   it("reports a failing board in coverage.skipped and still answers from the rest", async () => {
@@ -377,6 +385,22 @@ describe("jobs_company_adverts", () => {
     expect(body.data.adverts[0]).toMatchObject({ title: "HR Administrator - 12 Month FTC", board_guessed: true, county: "Dublin" });
     const hosts = new Set(fetch.calls.map((call) => new URL(call.url).host));
     expect([...hosts].sort()).toEqual(["api.ashbyhq.com", "api.eu.lever.co", "api.lever.co", "boards-api.eu.greenhouse.io", "boards-api.greenhouse.io", "cartrawler.jobs.personio.com", "cartrawler.teamtailor.com"]);
+  });
+
+  it("reports unanswered boards as UPSTREAM_DOWN, not as a company with no board", async () => {
+    const fetch = fakeFetch([{ match: /api\.lever\.co/, status: 503, body: "down" }, { match: /./, status: 404, body: "" }]);
+    const { body } = await callTool(mod, "jobs_company_adverts", { company: "Nobody Here" }, ctxFor(fetch));
+    expect(body.error.code).toBe("UPSTREAM_DOWN");
+    expect(body.error.message).toMatch(/lever:nobodyhere/);
+  });
+
+  it("uses a company name added to the board list after the board was cached", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jobs-cache-"));
+    tmpDirs.push(dir);
+    const routes: Route[] = [{ match: /api\.lever\.co\/v0\/postings\/examplefreight\?/, file: file("synthetic-lever-examplefreight.json") }];
+    await callTool(mod, "jobs_get_advert", { id: "lever:examplefreight:aaaa1111-0000-4000-8000-000000000002" }, ctxFor(fakeFetch(routes), { JOBS_SEED_BOARDS: "false", JOBS_CACHE_DIR: dir, JOBS_REQUEST_GAP_MS: "0" }));
+    const later = await callTool(mod, "jobs_hiring_signals", {}, ctxFor(fakeFetch([]), { JOBS_SEED_BOARDS: "false", JOBS_BOARDS: "lever:examplefreight=Example Freight DAC", JOBS_CACHE_DIR: dir }));
+    expect(later.body.data.companies[0].company).toBe("Example Freight DAC");
   });
 
   it("returns NOT_FOUND when nothing is found, and BAD_ARGS for a name with no usable words", async () => {

@@ -8,7 +8,7 @@ It is **off by default** and is not on the hosted server. Job adverts are not op
 
 Only employers whose boards are configured are read. Those boards are mostly used by technology firms and multinationals. The sites where most Irish small firms advertise clerical roles (Indeed, IrishJobs.ie, Jobs.ie, LinkedIn) do not permit automated access, and no free aggregator API was found that both covers Ireland and allows this use. Treat a result as "these named employers are hiring for these roles", never as a view of the whole market.
 
-Live check on 2026-12-10 with the 26 starter boards: 4,256 open adverts read, 418 in Ireland, 3 matching a manual office role, none of them accounts payable in Dublin in the last 14 days.
+Live check on 2026-12-10 with the 26 starter boards: 4,256 open adverts read, 427 in Ireland, 4 matching a manual office role, none of them accounts payable in Dublin in the last 14 days.
 
 ## Source decisions
 

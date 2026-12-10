@@ -3,7 +3,7 @@ import { HOUR } from "../../gateway/context.js";
 import { bound, envelope, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
 import { defineTool, type SourceModule, type ToolContext } from "../../gateway/module.js";
-import { ATS_IDS, HOST_GAP_MS, boardUrl, parseBoard, slugGuesses, type Advert, type AtsId, type Board } from "./ats.js";
+import { ATS_IDS, HOST_GAP_MS, boardUrl, fallbackCompany, parseBoard, slugGuesses, type Advert, type AtsId, type Board } from "./ats.js";
 import { MAX_BOARDS, configuredBoards } from "./boards.js";
 import { jobsCard } from "./card.js";
 import { companyKey, displayCompany, isAgency } from "./company.js";
@@ -58,8 +58,10 @@ async function loadBoard(board: Board, ctx: ToolContext): Promise<BoardLoad> {
   const url = boardUrl(board);
   const key = `jobs:board:v1:${board.ats}:${board.slug.toLowerCase()}`;
   const dir = ctx.env.JOBS_CACHE_DIR?.trim() || undefined;
+  // The cached copy may have been read before the board was given a company name in JOBS_BOARDS.
+  const named = (adverts: Advert[]) => (board.company ? adverts.map((advert) => (advert.company === fallbackCompany(board.slug) ? { ...advert, company: board.company! } : advert)) : adverts);
   const onDisk = await readDisk<Advert[]>(dir, key, ctx.now().getTime());
-  if (onDisk) return { adverts: onDisk, cached: true, stale: false };
+  if (onDisk) return { adverts: named(onDisk), cached: true, stale: false };
   const result = await ctx.cache.getOrLoad<Advert[]>(key, BOARD_TTL, async () => {
     const body = await politely(new URL(url).host, intEnv(ctx.env.JOBS_REQUEST_GAP_MS, HOST_GAP_MS), () =>
       ctx.http.text(url, {
@@ -74,7 +76,7 @@ async function loadBoard(board: Board, ctx: ToolContext): Promise<BoardLoad> {
     await writeDisk(dir, key, adverts, ctx.now().getTime() + BOARD_TTL);
     return adverts;
   });
-  return { adverts: result.value, cached: result.cached, stale: result.stale };
+  return { adverts: named(result.value), cached: result.cached, stale: result.stale };
 }
 
 interface Skipped {
@@ -424,6 +426,13 @@ export const jobsModule: SourceModule = {
         });
         const kept = located.filter((entry) => args.ireland_only === false || entry.inIreland).map((entry) => entry.item).sort(byNewest);
         if (!matching.length) {
+          // A board that failed or timed out is not evidence that the company has no board.
+          const unread = [...fromConfigured.skipped, ...fromGuesses.skipped];
+          if (unread.length) {
+            throw new ToolError("UPSTREAM_DOWN", `Could not finish looking for "${args.company}": ${unread.length} board(s) did not answer (${unread.slice(0, 5).map((skip) => skip.board).join(", ")}).`, {
+              hint: "Call again in a minute: boards that finish loading are cached."
+            });
+          }
           throw new ToolError("NOT_FOUND", `No public job board was found for "${args.company}".`, {
             hint: "The company may advertise only on sites this tool does not read, or use a board under another name. If you know its board, add it to JOBS_BOARDS as type:board (for example greenhouse:acme)."
           });
