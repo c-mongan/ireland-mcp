@@ -64,7 +64,15 @@ const CASES = [
   ["ted", "ted_search_tenders", { text: "bicycle", limit: 3 }, (d) => d.tenders?.length > 0 && d.tenders.every((t) => t.id)],
   ["bikes", "bikes_stations_near", { lat: 53.3498, lon: -6.2603, radius: 1000, network: "dublinbikes" }, (d) => d.stations?.length > 0],
   ["cross", "search", { query: "population" }, (d) => d.results?.length > 0, { raw: true }],
-  ["cross", "ireland_snapshot", { place: "Galway" }, (d) => d.population?.area && d.boundaries?.county]
+  ["cross", "ireland_snapshot", { place: "Galway" }, (d) => d.population?.area && d.boundaries?.county],
+  // Opt-in module (JOBS_ENABLED=true): one request to one employer's public Lever feed.
+  [
+    "jobs",
+    "jobs_company_adverts",
+    { company: "CarTrawler", discover: false, limit: 3 },
+    (d) => d.boards?.includes("lever:cartrawler") && d.adverts?.every((a) => a.url?.startsWith("https://jobs.lever.co/")),
+    { needsEnv: "JOBS_ENABLED" }
+  ]
 ];
 
 const toolsets = process.env.EVAL_TOOLSETS?.trim() || undefined;

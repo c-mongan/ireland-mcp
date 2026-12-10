@@ -55,6 +55,10 @@ The server address is `https://mcp.irishopendata.ie/mcp`. It needs no sign-in.
 
 Beta features are off on the hosted server. You can turn them on when you run your own copy.
 
+### Opt-in: company hiring signals from public job boards
+
+`JOBS_ENABLED=true` adds a `jobs` source that reads employers' own public job boards (Greenhouse, Lever, Ashby, Personio, Teamtailor) and ranks companies in Ireland by open manual office roles such as accounts payable, credit control and order entry. Job adverts are not open data, so it is never on the hosted server, and coverage is limited to the boards you configure: the large Irish job sites do not permit automated access. See [docs/jobs-hiring-signals.md](docs/jobs-hiring-signals.md) for the per-source decisions, tools and settings.
+
 ### Beta: Irish law & your rights (annual leave and working time)
 
 > **Not legal advice.** For your own situation, contact [Citizens Information](https://www.citizensinformation.ie), the [Workplace Relations Commission](https://www.workplacerelations.ie) or a solicitor.

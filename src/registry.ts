@@ -44,6 +44,7 @@ import { gsiModule } from "./sources/gsi/index.js";
 import { logainmModule } from "./sources/logainm/index.js";
 import { cibModule } from "./sources/cib/index.js";
 import { civicDirectoryModule } from "./sources/civic-directory/index.js";
+import { jobsModule } from "./sources/jobs/index.js";
 
 export const sourceModules: SourceModule[] = [
   csoModule,
@@ -85,7 +86,9 @@ export const sourceModules: SourceModule[] = [
   logainmModule,
   cibModule,
   civicDirectoryModule,
-  ...(process.env.LEGAL_ENABLED === "true" ? createLegalModules() : [])
+  ...(process.env.LEGAL_ENABLED === "true" ? createLegalModules() : []),
+  // Opt-in: job adverts are not open data, so the default and hosted profiles leave this off.
+  ...(process.env.JOBS_ENABLED === "true" ? [jobsModule] : [])
 ];
 
 /**
