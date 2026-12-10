@@ -235,3 +235,9 @@ https://data.gov.ie/dataset/local-authority-and-regional-assembly-annual-budgets
 SheetJS Community Edition — https://sheetjs.com/
   Apache License 2.0. Installed from the official pinned distribution.
   Used to read the council budget XLS and XLSX workbooks.
+
+Employer job boards (opt-in `jobs` source, JOBS_ENABLED) — docs/jobs-hiring-signals.md
+  Licence: not open data. Adverts belong to each employer.
+  Use: titles, dates, locations, links and short excerpts read from public
+  Greenhouse, Lever, Ashby, Personio and Teamtailor job-board feeds. Not enabled
+  on the hosted server.
