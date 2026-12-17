@@ -15,7 +15,7 @@ export interface ContextOptions {
 }
 
 /** INTERNAL span per cached upstream read, flagging cache hits and stale fallbacks. */
-function traced<T extends { cached: boolean; stale: boolean }>(url: string, load: () => Promise<T>): Promise<T> {
+export function traced<T extends { cached: boolean; stale: boolean }>(url: string, load: () => Promise<T>): Promise<T> {
   const source = sourceForUrl(url);
   return withSpan(`upstream ${source}`, SpanKind.INTERNAL, { "ireland_mcp.source.id": source }, async (span) => {
     const result = await load();

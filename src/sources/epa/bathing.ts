@@ -2,7 +2,8 @@ import { z } from "zod";
 import { HOUR, MINUTE } from "../../gateway/context.js";
 import { envelope, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
-import { defineTool } from "../../gateway/module.js";
+import { accessFailure } from "./access.js";
+import { defineTool, type ToolContext } from "../../gateway/module.js";
 
 const BASE = "https://data.epa.ie/bw/api/v1";
 const info: SourceInfo = {
@@ -24,6 +25,11 @@ const locationFields = [...common, "local_authority_name", "beach_type", "eastin
 const ALL_LOCATIONS = 500;
 const MAX_LOCATION_PAGES = 4;
 
+function bathingPage(ctx: ToolContext, url: string, ttl: number) {
+  return ctx.cachedJson<Page>(url, ttl, { label: "EPA bathing water", validate: validatePage })
+    .catch((error) => accessFailure(error, "beaches"));
+}
+
 const locationsTool = defineTool({
   name: "epa_bathing_locations", title: "EPA bathing-water locations",
   description: "Find EPA bathing-water locations (beaches and lakes) with their annual water-quality classification. Filter by beach name (e.g. 'Salthill') and/or county; page with offset and next_offset. Annual classifications are not current swimming-safety advice; check epa_bathing_alerts too.",
@@ -37,11 +43,11 @@ const locationsTool = defineTool({
   },
   handler: async ({ name, county, offset, page, limit }, ctx) => {
     const first = `${BASE}/locations?${new URLSearchParams({ page: "1", per_page: String(ALL_LOCATIONS) })}`;
-    const head = await ctx.cachedJson<Page>(first, HOUR, { label: "EPA bathing water", validate: validatePage });
+    const head = await bathingPage(ctx, first, HOUR);
     const rows = [...head.value.list];
     let { cached, stale } = head;
     for (let next = 2; rows.length < head.value.count && next <= MAX_LOCATION_PAGES; next += 1) {
-      const more = await ctx.cachedJson<Page>(`${BASE}/locations?${new URLSearchParams({ page: String(next), per_page: String(ALL_LOCATIONS) })}`, HOUR, { label: "EPA bathing water", validate: validatePage });
+      const more = await bathingPage(ctx, `${BASE}/locations?${new URLSearchParams({ page: String(next), per_page: String(ALL_LOCATIONS) })}`, HOUR);
       if (!more.value.list.length) break;
       rows.push(...more.value.list);
       cached &&= more.cached;
@@ -77,7 +83,7 @@ export const bathingTools = [
   example: { page: 1, limit: 5 }, inputSchema: pagination,
   handler: async ({ page, limit }, ctx) => {
     const url = `${BASE}/${config.route}?${new URLSearchParams({ page: String(page), per_page: String(limit) })}`;
-    const result = await ctx.cachedJson<Page>(url, 5 * MINUTE, { label: "EPA bathing water", validate: validatePage });
+    const result = await bathingPage(ctx, url, 5 * MINUTE);
     return envelope(info, { data: { total: result.value.count, page: result.value.page, [config.key]: result.value.list.slice(0, limit).map((r) => pick(r, config.fields)), caveat: config.caveat },
       url, cached: result.cached, stale: result.stale, truncated: result.value.count > page * limit || result.value.list.length > limit });
   }
@@ -99,7 +105,7 @@ bathingTools.push(defineTool({
   handler: async ({ page, limit, season }, ctx) => {
     const route = season === "all" ? "measurements" : `measurements/${season}`;
     const url = `${BASE}/${route}?${new URLSearchParams({ page: String(page), per_page: String(limit) })}`;
-    const result = await ctx.cachedJson<Page>(url, 5 * MINUTE, { label: "EPA bathing water", validate: validatePage });
+    const result = await bathingPage(ctx, url, 5 * MINUTE);
     return envelope(info, { data: { total: result.value.count, page: result.value.page, season,
       measurements: result.value.list.slice(0, limit).map((r) => pick(r, [...common, "monitoring_result_id", "sample_code", "result_date", "e_coli_result", "intestinal_enterococci_result", "sample_water_quality_status"])),
       caveat: "Inspect result_date: these pages are not guaranteed to contain the latest samples and do not establish current swimming safety." },

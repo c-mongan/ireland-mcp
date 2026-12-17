@@ -5,6 +5,7 @@ import { envelope, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
 import { defineTool, type SourceModule } from "../../gateway/module.js";
 import { csvRows, MAX_EXPORT_BYTES } from "../kohesio/export.js";
+import { exportCache } from "./snapshot.js";
 import { failteIrelandCard } from "./card.js";
 
 export const failteIrelandInfo: SourceInfo = {
@@ -52,7 +53,7 @@ export const failteIreland: SourceModule = {
       const url = `${BASE}/${args.dataset}/csv`;
       // The publisher's API has a shared daily bandwidth quota, so the full export is cached for a day.
       // When the quota is used up, an earlier copy is served flagged stale.
-      const r = await ctx.cache.getOrLoad(`failte-ireland:csv:v1:${args.dataset}`, DAY, async () => {
+      const r = await exportCache(ctx).getOrLoad(`failte-ireland:csv:v1:${args.dataset}`, DAY, async () => {
         const bytes = await ctx.http.bytes(url, {maxBytes: MAX_EXPORT_BYTES, label:"Fáilte Ireland CSV",headers:{accept:"text/csv"},detectQuota:true});
         let csv: string;
         try { csv = new TextDecoder("utf-8", {fatal:true}).decode(bytes); } catch { return invalid(); }

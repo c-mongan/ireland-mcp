@@ -3,6 +3,7 @@ import { DAY } from "../../gateway/context.js";
 import { bound, envelope, MAX_LIMIT, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
 import { defineTool, type FetchedDocument, type SearchHit, type SourceModule, type ToolContext } from "../../gateway/module.js";
+import { accessFailure } from "./access.js";
 import { bathingTools } from "./bathing.js";
 import { epaCard } from "./card.js";
 
@@ -62,7 +63,7 @@ function compactWaterbody(value: WfdWaterbody) {
 }
 
 async function getJson<T>(ctx: ToolContext, url: string) {
-  const result = await ctx.cachedJson<T>(url, TTL, { label: "EPA WFD" });
+  const result = await ctx.cachedJson<T>(url, TTL, { label: "EPA WFD" }).catch((error) => accessFailure(error, "catchments"));
   return { url, value: result.value, cached: result.cached, stale: result.stale };
 }
 
