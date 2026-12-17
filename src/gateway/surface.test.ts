@@ -63,6 +63,15 @@ describe("default lean surface", () => {
     expect(JSON.stringify(nearby).length / 4).toBeLessThan(350);
   });
 
+  it("requires a place or a complete coordinate pair in the advertised schema", async () => {
+    const place = (await listTools()).find((t) => t.name === "ireland_resolve_place")!;
+    expect(place.inputSchema).toMatchObject({
+      if: { anyOf: [{ required: ["lat"] }, { required: ["lon"] }] },
+      then: { required: ["lat", "lon"] },
+      else: { required: ["place"] }
+    });
+  });
+
   it("keeps ireland_resolve_place cheap enough to stay top level (<450 tokens)", async () => {
     const tool = (await listTools()).find((t) => t.name === "ireland_resolve_place");
     expect(JSON.stringify(tool).length / 4).toBeLessThan(450);

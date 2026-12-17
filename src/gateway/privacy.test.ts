@@ -53,6 +53,8 @@ describe("clientInfoFrom", () => {
 
 describe("clientBucket", () => {
   it.each([
+    ["mcpbeat", "monitor"], ["glimind-probe", "monitor"], ["hostedmcp-liveness", "monitor"],
+    ["private-probe", "other"], ["mcpbeat-client", "other"],
     ["claude-ai", "claude"], ["claude-code", "claude-code"], ["openai-mcp", "chatgpt"], ["Visual Studio Code", "vscode"],
     ["Visual Studio Code - Insiders", "vscode"], ["cursor-vscode", "cursor"], ["github-copilot-developer", "copilot-cli"],
     ["windsurf-client", "windsurf"], ["gemini-cli-mcp-client", "gemini"], ["mcp-inspector", "inspector"],

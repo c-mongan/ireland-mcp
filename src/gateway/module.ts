@@ -35,6 +35,8 @@ export interface ToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
   title: string;
   description: string;
   inputSchema: Shape;
+  /** Cross-field conditions advertised alongside the argument shape. */
+  inputConditions?: { if: { anyOf: { required: string[] }[] }; then: { required: string[] }; else: { required: string[] } };
   /**
    * When true the handler result is returned verbatim instead of as an evidence envelope.
    * Used only by the ChatGPT search/fetch contract tools.

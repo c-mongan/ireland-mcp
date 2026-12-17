@@ -171,7 +171,9 @@ function registerTyped(server: McpServer, tool: AnyTool, source: string, context
     {
       title: tool.title,
       description: tool.description,
-      inputSchema: { ...tool.inputSchema, max_tokens: maxTokensSchema },
+      inputSchema: tool.inputConditions
+        ? z.object({ ...tool.inputSchema, max_tokens: maxTokensSchema }).meta(tool.inputConditions)
+        : { ...tool.inputSchema, max_tokens: maxTokensSchema },
       outputSchema: OUTPUT_SCHEMA,
       annotations: { title: tool.title, ...ANNOTATIONS }
     },

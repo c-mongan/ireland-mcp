@@ -50,7 +50,7 @@ export function safeToolProperties(event: ToolCallEvent, operations: Options["op
 
 export interface ConnectEvent { client: string; protocol: string; synthetic: boolean; }
 
-const CLIENTS = new Set(["claude-code", "claude", "chatgpt", "codex", "cursor", "windsurf", "copilot-cli", "vscode", "gemini", "inspector", "other", "unknown"]);
+const CLIENTS = new Set(["claude-code", "claude", "chatgpt", "codex", "cursor", "windsurf", "copilot-cli", "vscode", "gemini", "inspector", "monitor", "other", "unknown"]);
 
 /** Labels are already bucketed by privacy.ts; re-check here so nothing else can cross the boundary. */
 export function safeConnectProperties(event: ConnectEvent): Properties {

@@ -60,8 +60,9 @@ export function clientInfoFrom(params: unknown): { name?: string; version?: stri
   return { ...(name ? { name } : {}), ...(version ? { version } : {}) };
 }
 
-/** Fixed client labels for usage counts. Raw client names and versions never leave the process. */
+/** Fixed client labels for usage counts. PostHog receives only the label. */
 const CLIENT_BUCKETS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^(mcpbeat|alalanet-prober|glimind-probe|hostedmcp-liveness|ainet-probe|rokmcp-probe|agentrank-probe|protogrid-probe|factanker-probe)$/i, "monitor"],
   [/claude[-_ ]?code/i, "claude-code"],
   [/claude/i, "claude"],
   [/openai|chatgpt/i, "chatgpt"],

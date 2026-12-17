@@ -64,8 +64,13 @@ export const resolvePlaceTool = defineTool({
   example: { place: "Galway City Council", list: "ed" },
   title: "Resolve an Irish place to every geography code",
   description:
-    "All geography codes for an Irish place: county, province, council, LEA, Dáil constituency, NUTS3, electoral division (ED) and, for lat/lon, small area, with population shares where areas straddle. Takes a name (English or Irish, 'Co. Mayo', 'Dublin 8', 'Tallaght Central, South Dublin'), an ED/small-area/NUTS3 code, or lat/lon. list returns the EDs, LEAs, constituencies or councils inside.",
+    "All geography codes for an Irish place: county, province, council, LEA, Dáil constituency, NUTS3, electoral division (ED) and, for lat/lon, small area, with population shares where areas straddle. Supply place (English or Irish name, e.g. 'Co. Mayo', or a code) or both lat and lon. list returns the EDs, LEAs, constituencies or councils inside.",
   table: { rows: "children.items", total: "children.total" },
+  inputConditions: {
+    if: { anyOf: [{ required: ["lat"] }, { required: ["lon"] }] },
+    then: { required: ["lat", "lon"] },
+    else: { required: ["place"] }
+  },
   inputSchema: {
     place: z.string().min(1).max(120).optional().describe("Name or code, e.g. 'Ballymun', 'Galway West', 'IE042', '268015'."),
     lat: z.number().min(-90).max(90).optional(),

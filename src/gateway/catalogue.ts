@@ -38,6 +38,7 @@ export function operationSchema(tool: AnyTool): JsonSchema {
   let schema = schemaCache.get(tool);
   if (!schema) {
     schema = z.toJSONSchema(z.object(tool.inputSchema), { io: "input", unrepresentable: "any" }) as JsonSchema;
+    if (tool.inputConditions) Object.assign(schema, tool.inputConditions);
     delete schema.$schema;
     schemaCache.set(tool, schema);
   }
