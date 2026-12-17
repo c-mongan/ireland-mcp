@@ -85,7 +85,7 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
       const lists = settled.map((s) => (s.status === "fulfilled" ? s.value : ([] as SearchHit[])));
       // ChatGPT's search contract is exactly { results }; slow or failed sources are omitted here and reported in telemetry.
       const terms = new Set(textWords(query));
-      const hits = interleave(lists, Infinity);
+      const hits = interleave(lists, Infinity).filter((hit) => typeof hit?.title === "string" && hit.title.trim());
       const ranked = hits.map((hit) => {
         const words = new Set(textWords(hit.title));
         const score = [...terms].filter((term) => words.has(term)).length;

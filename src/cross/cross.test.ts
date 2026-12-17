@@ -45,6 +45,14 @@ const fakeModule = (id: string, hits: number, fail = false): SourceModule => ({
 describe("cross-source tools", () => {
   const ctx = createContext({ fetch: fakeFetch([]) });
 
+  it("keeps valid hits when a provider returns a malformed title", async () => {
+    const broken = { ...fakeModule("broken", 1), search: async () => [
+      { id: "broken:1", title: ["Title"] as unknown as string, url: "https://example.org" }
+    ] };
+    const { body } = await call(crossSourceTools([broken, fakeModule("valid", 1)]), "search", { query: "Galway" }, ctx);
+    expect(body.results).toEqual([expect.objectContaining({ id: "valid:Galway-0" })]);
+  });
+
   it("ranks matching titles before unrelated sources, even beyond the first 20 hits", async () => {
     const sources = Array.from({ length: 20 }, (_, i) => fakeModule("source" + i, 1));
     const stats = { ...fakeModule("stats", 1), search: async () => [
