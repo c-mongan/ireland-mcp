@@ -1,7 +1,6 @@
 # Citations and attribution rules (shared by every Ireland MCP skill)
 
-Every Ireland MCP response carries a `source` block (publisher, licence, attribution, url,
-retrieved_at, and sometimes `stale`). Use it. These rules apply to every skill in this pack.
+Use the `citations` entries in successful Ireland MCP results for the publisher, canonical link, licence, attribution and dates. For older results or text-only `search`/`fetch`, use the source evidence and links already present.
 
 ## 1. Every number carries its year and source
 
@@ -12,7 +11,7 @@ retrieved_at, and sometimes `stale`). Use it. These rules apply to every skill i
 
 ## 2. Label stale, cached or indexed data
 
-- If a response has `stale: true` or `cached: true`, write "as of DATE" using `retrieved_at`.
+- If a response has `stale: true`, say a stale cached copy was served. State the publisher's `as_of` date when known. `retrieved_at` dates the retrieval, not the underlying data.
 - The Property Price Register is served from a periodically rebuilt index. Always write
   "PPR data as of DATE" using the newest sale date or the index date the tool reports.
 - Search results (`search`) are a pointer, not evidence. Fetch the record before quoting it.
@@ -55,7 +54,7 @@ retrieved_at, and sometimes `stale`). Use it. These rules apply to every skill i
 | CSO-hosted tables from other bodies (e.g. RTB rents RIQ02, RSA road tables ROA) | The body named in the table's publisher field | CC BY 4.0 | Name that body, then "via CSO PxStat" |
 | `data-gov-ie`, `smart-dublin` | Each dataset's publisher | Per dataset (mostly CC BY 4.0) | Name the dataset publisher and its licence field |
 
-If the tool's `source.attribution` differs from this table, the tool wins.
+If the result’s citation licence or attribution differs from this table, use the result. A missing licence is not permission to reuse.
 
 ## 4. Format
 

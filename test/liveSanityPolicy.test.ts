@@ -10,7 +10,7 @@ import { assessSmokeResult, classify, exitCode, KNOWN_FLAKY, ntaSummarySample, p
 
 type Result = { source: string; tool: string; status: string; ms: number; note: string };
 const row = (source: string, status: string, note = ""): Result => ({ source, tool: "t", status, ms: 1, note });
-const envelope = { operation: "met_get_warnings", data: { count: 0, warnings: [] }, source: "Met Éireann", url: "https://www.met.ie/", licence: "CC BY 4.0", attribution: "Met Éireann", retrieved_at: "2026-10-07T08:00:00Z", cached: false, truncated: false };
+const envelope = { operation: "met_get_warnings", data: { count: 0, warnings: [] }, source: "Met Éireann", url: "https://www.met.ie/", licence: "CC BY 4.0", attribution: "Met Éireann", citations: [{ source_id: "met-eireann", source: "Met Éireann", publisher: "Met Éireann", record_id: null, canonical_url: "https://www.met.ie/warnings", kind: "lookup", licence: "CC BY 4.0", attribution: "Met Éireann", retrieved_at: "2026-10-07T08:00:00.000Z", as_of: null }], retrieved_at: "2026-10-07T08:00:00Z", cached: false, truncated: false };
 const result = (body: unknown, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(body) }], isError });
 const sample = { source: "met-eireann", tool: "met_get_warnings", check: (data: { warnings: unknown[] }) => Array.isArray(data.warnings) };
 

@@ -23,6 +23,7 @@ export interface CacheResult<T> {
   value: T;
   cached: boolean;
   stale: boolean;
+  retrievedAt: Date;
 }
 
 export interface CacheOptions {
@@ -77,7 +78,7 @@ export class TieredCache {
     // not even as a stale fallback; a successful refresh overwrites it.
     const existing = await this.lookup(key, validate);
     if (existing && existing.expiresAt > this.now()) {
-      return { value: existing.value as T, cached: true, stale: false };
+      return { value: existing.value as T, cached: true, stale: false, retrievedAt: new Date(existing.storedAt) };
     }
     return this.refresh(key, ttlMs, loader, existing, validate);
   }
@@ -85,17 +86,17 @@ export class TieredCache {
   private async refresh<T>(key: string, ttlMs: number, loader: () => Promise<T>, existing?: CacheEntry, validate?: Validator<T>): Promise<CacheResult<T>> {
     try {
       const value = await loader();
-      if (validate?.(value) === NO_STORE) return { value, cached: false, stale: false };
       const now = this.now();
+      if (validate?.(value) === NO_STORE) return { value, cached: false, stale: false, retrievedAt: new Date(now) };
       const entry: CacheEntry = { value, expiresAt: now + ttlMs, storedAt: now };
       this.memory.set(key, entry);
       if (this.store) {
         await this.store.set(key, entry).catch(() => undefined);
       }
-      return { value, cached: false, stale: false };
+      return { value, cached: false, stale: false, retrievedAt: new Date(now) };
     } catch (error) {
       if (existing && error instanceof ToolError && error.retryable) {
-        return { value: existing.value as T, cached: true, stale: true };
+        return { value: existing.value as T, cached: true, stale: true, retrievedAt: new Date(existing.storedAt) };
       }
       throw error;
     }

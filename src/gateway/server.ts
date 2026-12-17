@@ -15,6 +15,7 @@ import {
   type CardFilter
 } from "./cards.js";
 import { exampleArgs, listOperations, operationSchema, shortDescription, type Operation } from "./catalogue.js";
+import { citationsWithin, documentationCitation, makeCitation, withCitationReads } from "./citations.js";
 import { applyBudget, DEFAULT_MAX_TOKENS, MAX_MAX_TOKENS } from "./envelope.js";
 import { ToolError, toToolError } from "./errors.js";
 import { DOMAINS, type AnyTool, type SourceModule, type ToolContext } from "./module.js";
@@ -31,13 +32,13 @@ export const REPO_URL = "https://github.com/c-mongan/ireland-mcp";
 
 export const INSTRUCTIONS = [
   "Read-only Irish public data (CSO, Oireachtas, Met Éireann, transport, property, energy and more).",
-  "Workflow: ireland_call's description indexes every source and operation; when one fits, call ireland_call with {source, operation, args} directly (bad args return the schema).",
-  "Otherwise ireland_catalogue finds datasets (filter by topic, geo_level, join_key, has_time_series or text; results carry dataset cards); ireland_describe gives the full card and an operation's schema.",
+  "Use ireland_call's operation index to call {source, operation, args} directly. Bad args return the schema.",
+  "Otherwise use ireland_catalogue to filter datasets and ireland_describe for cards and schemas.",
   "search/fetch is keyword discovery (CSO tables, bills, acts, datasets, tenders). nearby covers boundaries, small area code, forecast, monuments and protected sites at a lat/lon only.",
   "Counts, sums, joins or rankings over many rows: ireland_query (computed on the server from table_ids).",
   "Use ireland_call for live readings (weather observations, river levels, buoys, bikes), populations (cso_area_profile, census_small_area_at) and place names (geohive_locate).",
-  "Cite `source`, `url`, `licence` and `attribution` from each result.",
-  "If `stale` is true the cached copy was served; say so.",
+  "Use `citations` links and attribution; distinguish publisher as_of from retrieval.",
+  "Disclose stale evidence: say a cached copy was served.",
   "If `truncated` is true, narrow the request or raise max_tokens (≤8000).",
   "Typed tools per source: ?toolsets=<id>,… (HTTP) or --toolsets (stdio)."
 ].join(" ");
@@ -66,8 +67,9 @@ export function allTools(modules: SourceModule[], extraTools: AnyTool[] = []): A
   return [...listOperations(modules), ...extraTools.map((tool) => ({ tool, source: "cross" }))];
 }
 
+type ResourceLink = { type: "resource_link"; uri: string; name: string; mimeType: string };
 type ToolResult = {
-  content: Array<{ type: "text"; text: string }>;
+  content: Array<{ type: "text"; text: string } | ResourceLink>;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
   _meta?: Record<string, unknown>;
@@ -75,9 +77,9 @@ type ToolResult = {
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-function ok(value: unknown): ToolResult {
+function ok(value: unknown, options?: { rawText?: unknown; resource?: ResourceLink }): ToolResult {
   return {
-    content: [{ type: "text", text: JSON.stringify(value) }],
+    content: [{ type: "text", text: JSON.stringify(options?.rawText ?? value) }, ...(options?.resource ? [options.resource] : [])],
     ...(isPlainObject(value) ? { structuredContent: value } : {})
   };
 }
@@ -97,7 +99,7 @@ function operationIndex(operations: readonly Operation[]): string {
 function tagOperation(result: ToolResult, source: string, operation: string, table?: string): ToolResult {
   const prefix = `"operation":${JSON.stringify(operation)},${table ? `"table_id":${JSON.stringify(table)},` : ""}`;
   const content = result.content.map((part, i) =>
-    i === 0 && part.text.startsWith("{") && part.text !== "{}" ? { ...part, text: `{${prefix}${part.text.slice(1)}` } : part
+    i === 0 && part.type === "text" && part.text.startsWith("{") && part.text !== "{}" ? { ...part, text: `{${prefix}${part.text.slice(1)}` } : part
   );
   return {
     ...result,
@@ -332,9 +334,13 @@ function registerMetaTools(
   context: ToolContext,
   sink: TelemetrySink
 ) {
-  const guarded = (fn: () => unknown): ToolResult => {
+  const guarded = (fn: () => object, source?: string): ToolResult => {
     try {
-      return ok(fn());
+      const module = source === undefined ? undefined : findSource(modules, source);
+      const now = context.now();
+      const citation = module ? makeCitation(module.info, module.info.homepage, { kind: "documentation" }) : documentationCitation(now);
+      const resource = module ? { type: "resource_link" as const, uri: `ireland://sources/${module.info.id}`, name: module.info.name, mimeType: "application/json" } : undefined;
+      return ok({ ...fn(), attribution: citation.attribution, citations: [citation] }, { resource });
     } catch (error) {
       return fail(toToolError(error).toJSON());
     }
@@ -344,7 +350,7 @@ function registerMetaTools(
     "ireland_catalogue",
     {
       title: "Catalogue of Irish data sources",
-      description: `List sources and their operations, grouped by domain: ${DOMAINS.join(", ")}. Start here. Filter by topic, geo_level (${GEO_LEVELS.join(", ")}), join_key, has_time_series or text to get matching operations with compact dataset cards (geography, time coverage, cadence, join keys).`,
+      description: `Find source operations by domain: ${DOMAINS.join(", ")}. Filter by topic, geo_level (${GEO_LEVELS.join(", ")}), join_key, has_time_series or text.`,
       inputSchema: {
         domain: z.enum(DOMAINS).optional().describe("Only this domain."),
         topic: z.string().max(40).optional().describe("Topic, e.g. housing, population, labour, transport, law. Related topics also match."),
@@ -363,7 +369,7 @@ function registerMetaTools(
     "ireland_describe",
     {
       title: "Describe a source or operation",
-      description: "With source only: the full dataset card (topics, geography levels, time coverage, cadence, dimensions, join keys, freshness, licence, auth, example questions). With operation too: its argument JSON schema, an example and its card.",
+      description: "Get a full dataset card, or specify an operation for its argument schema, example and card.",
       inputSchema: {
         source: z.string().describe("Source id, e.g. 'cso'."),
         operation: z.string().optional().describe("Operation, e.g. 'cso_get_data'. Omit for the source's card.")
@@ -372,14 +378,14 @@ function registerMetaTools(
       annotations: { title: "Describe a source or operation", ...ANNOTATIONS }
     },
     async ({ source, operation }) =>
-      guarded(() => (operation === undefined ? describeSource(findSource(modules, source)) : describeOperation(findSource(modules, source), findOperation(modules, source, operation))))
+      guarded(() => (operation === undefined ? describeSource(findSource(modules, source)) : describeOperation(findSource(modules, source), findOperation(modules, source, operation))), source)
   );
 
   server.registerTool(
     "ireland_call",
     {
       title: "Call an operation",
-      description: `Run a source operation with args. Bad args return the expected schema and an example. Operations by source: ${operationIndex(operations)}.`,
+      description: `Run a source lookup; cite its citations. Bad args return the schema and example. Operations by source: ${operationIndex(operations)}.`,
       inputSchema: {
         source: z.string().describe("Source id."),
         operation: z.string().describe("Operation name."),
@@ -436,15 +442,15 @@ function registerMetaTools(
     {
       title: "Query tables on the server",
       description: [
-        "Filter, join, aggregate, rank and sort whole tables on the server; returns only the answer rows, each input's provenance and the query echo.",
-        "tables: {alias, table_id} (from an ireland_call result) or {alias, source, operation, args}, each with optional own steps (no joins); put source filters (council, dates, codes) in args.",
-        "No steps: columns, row count and preview per table. Steps run in order:",
+        "Query whole tables; returns answer rows, citations and query echo.",
+        "tables: {alias, table_id} from ireland_call or {alias, source, operation, args}; optional own steps (no joins). Set source filters in args.",
+        "Without steps: schema, count and preview. Steps run in order:",
         '{"filter": ["col", ">", 0]} (= != > >= < <= in not_in contains starts_with is_null not_null; {"and"|"or": [..]}, {"not": ..});',
         '{"join": "alias", "on": "col"|["l","r"], "type": "left", "normalize": true};',
         '{"union": "alias"}; {"derive": {"rate": "a / [Col B] * 1000"}} (round abs min max coalesce if lower norm concat substr split_part replace number year pct_change …);',
         '{"aggregate": {"n": "count", "u": "sum:units", "d": "weighted_avg:score:pop"}, "group_by": ["county"]} (count count_distinct sum avg min max median weighted_avg first);',
         '{"select": [..]|{"new": "old"}}; {"sort": "-n"}; {"limit": 10}; {"rank": {"by": "n"}}; {"pct_of_total": {"col": "n"}}; {"distinct": [..]}.',
-        `Limits: ${QUERY_LIMITS.maxTables} tables, 10,000 rows each, ${QUERY_LIMITS.maxRows.toLocaleString("en-IE")} rows after a join, ${QUERY_LIMITS.maxSteps} steps. Partial tables are an error, never computed.`
+        `Limits: ${QUERY_LIMITS.maxTables} tables, 10,000 rows each, ${QUERY_LIMITS.maxRows.toLocaleString("en-IE")} rows after a join, ${QUERY_LIMITS.maxSteps} steps. Partial tables are rejected.`
       ].join(" "),
       inputSchema: queryInputShape,
       outputSchema: OUTPUT_SCHEMA,
@@ -453,7 +459,7 @@ function registerMetaTools(
     async (args) => {
       const started = Date.now();
       try {
-        const result = await runQuery(modules, args, context);
+        const result = await withCitationReads(context.now, () => runQuery(modules, args, context));
         sink({ tool: "ireland_query", source: "query", durationMs: Date.now() - started, outcome: "ok", cached: result.cached === true });
         return ok(result);
       } catch (error) {
@@ -474,7 +480,7 @@ function registerMetaTools(
       annotations: { title: "About this server", ...ANNOTATIONS }
     },
     async () =>
-      ok({
+      guarded(() => ({
         name: SERVER_NAME,
         version: SERVER_VERSION,
         licence: "MIT (server code). Data stays under each source's own licence; see sources.",
@@ -489,7 +495,7 @@ function registerMetaTools(
           ids: [ALL_TOOLSETS, ...modules.map((m) => m.info.id)]
         },
         sources: modules.map((m) => ({ id: m.info.id, name: m.info.name, licence: m.info.licence, attribution: m.info.attribution }))
-      })
+      }))
   );
 }
 
@@ -584,7 +590,7 @@ export async function runTool(
     const { max_tokens: maxTokens, ...rest } = (isPlainObject(args) ? args : {}) as Record<string, unknown>;
     const parsed = z.object(tool.inputSchema).safeParse(rest);
     if (!parsed.success) throw badArgs(parsed.error);
-    const result = await tool.handler(parsed.data, context);
+    const result = await withCitationReads(context.now, () => tool.handler(parsed.data, context));
     const flags = (result ?? {}) as { cached?: boolean; stale?: boolean };
     sink({
       tool: tool.name,
@@ -595,6 +601,28 @@ export async function runTool(
       ...(flags.stale ? { stale: true } : {})
     });
     const budget = typeof maxTokens === "number" ? maxTokens : tool.raw ? MAX_MAX_TOKENS : DEFAULT_MAX_TOKENS;
+    if (tool.raw && isPlainObject(result)) {
+      // Budget the legacy payload before attaching citations; their size must not crowd out data.
+      const { citations, freshness_warning, attribution, ...payload } = result;
+      const all = Array.isArray(citations) ? citations : [];
+      // The text JSON keeps its legacy budget; citations go only into structuredContent, in the room left.
+      const rawText = applyBudget(payload, budget, { annotate: false });
+      if (!isPlainObject(rawText)) return ok(rawText);
+      let cited: unknown[] = all;
+      let truncation = {};
+      if (tool.name === "search" && Array.isArray(payload.results)) {
+        const hits = Array.isArray(rawText.results) ? rawText.results : [];
+        const ids = new Set(hits.filter(isPlainObject).map(hit => hit.id));
+        const retained = all.filter(citation => isPlainObject(citation) && ids.has(citation.record_id));
+        cited = retained.length ? retained : [documentationCitation(context.now())];
+        if (hits.length < payload.results.length) truncation = { truncated: true, returned: hits.length, total: payload.results.length };
+      }
+      const extras = { ...(freshness_warning ? { freshness_warning } : {}), ...(attribution ? { attribution } : {}), ...truncation };
+      // structuredContent stays within the same budget as the text: citations only where they fit, possibly none.
+      const room = budget * 4 - JSON.stringify({ ...rawText, ...extras }).length - `,"citations":,"citations_omitted":${cited.length}`.length;
+      const { kept, omitted } = citationsWithin(cited, room, { keepFirst: false });
+      return ok({ ...rawText, ...extras, ...(kept.length ? { citations: kept } : {}), ...(omitted ? { citations_omitted: omitted } : {}) }, { rawText });
+    }
     return ok(applyBudget(result, budget, { annotate: !tool.raw }));
   } catch (error) {
     const toolError = toToolError(error);

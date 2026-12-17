@@ -288,6 +288,7 @@ Data comes from the publishers listed above, including CSO, data.gov.ie, Met Éi
 
 ## More
 
+- [Citations: source links, dates and licences](docs/citations.md)
 - [Evidence: clients tested, screenshots and demo video](docs/evidence.md)
 - [Architecture and request flow](docs/architecture.md)
 - [Self-hosting](docs/self-hosting.md) · [Deploying to Azure](docs/deploy.md) · [Publishing](docs/publishing.md)

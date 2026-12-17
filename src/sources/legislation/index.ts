@@ -5,12 +5,15 @@ import { ToolError } from "../../gateway/errors.js";
 import { defineTool, type FetchedDocument, type SearchHit, type SourceModule, type ToolContext } from "../../gateway/module.js";
 import { parseConstitution, selectArticle, type ConstitutionSegment } from "./constitution.js";
 import { parseActEffects } from "./effects.js";
-import { parseSiListing, parseSiPage, siUri } from "./instruments.js";
+import { matchesSiIdentity, parseSiListing, parseSiPage, siUri } from "./instruments.js";
+import { quotePrefix, snapshotEvidence } from "../citationEvidence.js";
 import { toText } from "./text.js";
 import { legislationCard } from "./card.js";
 
 // Approach adapted from ie-eli-mcp (Apache-2.0): address Acts by their ELI URI and read the eISB XML rendering.
 // Licence verified 26 Oct 2026 at https://www.irishstatutebook.ie/eli/open-data.html.
+const publisher = "Office of the Attorney General";
+
 export const legislationInfo: SourceInfo = {
   id: "legislation",
   name: "Irish Statute Book (eISB) via ELI",
@@ -67,23 +70,44 @@ function clip(text: string, max: number) {
   return { text: text.length > max ? `${text.slice(0, max)}…` : text, text_length: text.length, truncated: text.length > max };
 }
 
+function unverifiedIdentity(document: string): never {
+  throw new ToolError("UPSTREAM_DOWN", `Could not verify the identity of the requested ${document} in the Irish Statute Book response.`, {
+    hint: "Open the requested record on the Irish Statute Book to verify its identity before relying on the text.",
+    retryable: false
+  });
+}
+
+/** Read identity fields only in the Act's own opening metadata, not in sections or quoted text. */
+function actMetadata(xml: string, year: number, number: number) {
+  const prologue = xml.replace(/<!--[\s\S]*?-->/g, "");
+  const header = /^\s*(?:<\?xml\s+[^?]*\?>\s*)?(?:<!DOCTYPE\s+([\w:-]+)\b[^>]*>\s*)?<act(?:\s+[^<>]*?)?>\s*<metadata>([\s\S]*?)<\/metadata>/.exec(prologue);
+  const metadata = header?.[2];
+  if (!header || (header[1] && header[1] !== "act") || !metadata) unverifiedIdentity("Act");
+  const identityField = (field: "year" | "number") => {
+    const nodes = [...metadata.matchAll(new RegExp(`<${field}\\b[^>]*>([^<]*)<\\/${field}>`, "g"))];
+    const raw = nodes[0]?.[1]?.trim();
+    return nodes.length === 1 && raw && /^\d+$/.test(raw) ? Number(raw) : undefined;
+  };
+  const title = metadata.match(/<title>([\s\S]*?)<\/title>/)?.[1];
+  if (identityField("year") !== year || identityField("number") !== number || !title) unverifiedIdentity("Act");
+  const d = metadata.match(/<dateofenactment>(\d{4})(\d{2})(\d{2})<\/dateofenactment>/);
+  return { sourceTitle: toText(title), enacted: d ? `${d[1]}-${d[2]}-${d[3]}` : null };
+}
+
 export async function loadAct(ctx: ToolContext, year: number, number: number) {
   checkYear(year, ctx.now());
   const xmlUrl = `${EISB}/eli/${year}/act/${number}/enacted/en/xml`;
-  const result = await ctx.cachedText(xmlUrl, TTL, { label: "Irish Statute Book" });
+  const result = await ctx.cachedText(xmlUrl, TTL, {
+    label: "Irish Statute Book", validate: (xml) => { actMetadata(xml, year, number); }
+  });
   const xml = result.value;
-  const title = xml.match(/<metadata>[\s\S]*?<title>([\s\S]*?)<\/title>/)?.[1];
-  if (!xml.includes("<act") || !title) throw new ToolError("NOT_FOUND", `No Act ${number} of ${year} in the Irish Statute Book.`);
-  const d = xml.match(/<dateofenactment>(\d{4})(\d{2})(\d{2})<\/dateofenactment>/);
-  const act: Act = {
-    year,
-    number,
-    title: titleCase(toText(title)),
-    enacted: d ? `${d[1]}-${d[2]}-${d[3]}` : null,
-    url: actUri(year, number),
-    xml
-  };
-  return { act, cached: result.cached, stale: result.stale };
+  const { sourceTitle, enacted } = actMetadata(xml, year, number);
+  const act: Act = { year, number, title: titleCase(sourceTitle), enacted, url: actUri(year, number), xml };
+  return { act, sourceTitle, cached: result.cached, stale: result.stale, retrievedAt: result.retrievedAt };
+}
+
+function enactedEvidence(result: Awaited<ReturnType<typeof loadAct>>, text = result.sourceTitle) {
+  return { publisher, as_of: result.act.enacted, version: "enacted", snippet: quotePrefix(text), ...snapshotEvidence(result) };
 }
 
 const SMALL = new Set(["and", "of", "the", "for", "to", "in", "on", "or", "a", "an", "by", "with"]);
@@ -113,11 +137,14 @@ export function listSections(xml: string): Section[] {
 
 export function sectionText(xml: string, id: string): string | undefined {
   const body = xml.slice(xml.indexOf("<body>"));
-  const start = body.indexOf(`<sect id="SEC${id}">`);
+  const marker = `<sect id="SEC${id}">`;
+  const start = body.indexOf(marker);
   if (start < 0) return undefined;
-  const rest = body.slice(start);
-  const next = rest.slice(1).search(/<sect id=|<\/part>|<\/body>|<chapter /);
-  const fragment = next < 0 ? rest : rest.slice(0, next + 1);
+  const rest = body.slice(start + marker.length);
+  const number = /^\s*<number>([^<]*)<\/number>/.exec(rest)?.[1]?.trim().replace(/\.$/, "");
+  if (number !== id || rest.includes(marker)) unverifiedIdentity("section");
+  const next = rest.search(/<sect id=|<\/part>|<\/body>|<chapter /);
+  const fragment = next < 0 ? rest : rest.slice(0, next);
   return toText(fragment.replace(/<title>[\s\S]*?<\/title>/, "").replace(/<number>[\s\S]*?<\/number>/, ""));
 }
 
@@ -173,11 +200,13 @@ const getActTool = defineTool({
     "Title, enactment date, ELI link and table of sections for an Act (as enacted, not as amended). Use legislation_get_section for section text.",
   inputSchema: { year, number, limit: z.number().int().min(1).max(500).default(100).describe("Maximum sections to list.") },
   handler: async ({ year, number, limit }, ctx) => {
-    const { act, cached, stale } = await loadAct(ctx, year, number);
+    const result = await loadAct(ctx, year, number);
+    const { act, cached, stale } = result;
     const sections = bound(listSections(act.xml), limit);
     return envelope(legislationInfo, {
       data: { title: act.title, year, number, enacted: act.enacted, eli: act.url, sections: sections.items, note: "Text is the Act as enacted. Use legislation_get_act_effects for amendments and commencement." },
       url: act.url,
+      citation: { kind: "record", record_id: `${year}/${number}`, canonical_url: act.url, ...enactedEvidence(result) },
       cached,
       stale,
       truncated: sections.truncated
@@ -191,12 +220,16 @@ const getSectionTool = defineTool({
   description: "Plain text of one section of an Act as enacted, e.g. section 2 of Act 7 of 2018.",
   inputSchema: { year, number, section: z.string().regex(/^[0-9]{1,4}[A-Z]{0,2}$/).describe("Section number, e.g. '2' or '19A'.") },
   handler: async ({ year, number, section }, ctx) => {
-    const { act, cached, stale } = await loadAct(ctx, year, number);
+    const result = await loadAct(ctx, year, number);
+    const { act, cached, stale } = result;
     const text = sectionText(act.xml, section);
     if (text === undefined) throw new ToolError("NOT_FOUND", `${act.title} has no section ${section}.`);
     const heading = listSections(act.xml).find((s) => s.id === section)?.heading ?? null;
     const url = sectionUri(year, number, section);
-    return envelope(legislationInfo, { data: { act: act.title, section, heading, text, eli: url }, url, cached, stale });
+    return envelope(legislationInfo, {
+      data: { act: act.title, section, heading, text, eli: url }, url, cached, stale,
+      citation: { kind: "record", record_id: `${year}/${number}/s${section}`, canonical_url: url, ...enactedEvidence(result, text) }
+    });
   }
 });
 
@@ -265,6 +298,8 @@ const constitutionTool = defineTool({
         ]
       },
       url,
+      // The edition and article anchors locate a passage, but are not independent ELI identity metadata.
+      citation: { kind: "lookup", publisher, ...snapshotEvidence(result) },
       cached: result.cached,
       stale: result.stale,
       truncated
@@ -321,9 +356,16 @@ const getSiTool = defineTool({
     checkYear(year, ctx.now(), "Statutory Instruments");
     const url = siUri(year, number);
     const result = await ctx
-      .cachedText(url, WEEK, { label: "Irish Statute Book", validate: expectMarker(/class="act-content"/, "Statutory Instrument") })
+      .cachedText(url, WEEK, {
+        label: "Irish Statute Book",
+        validate: (html) => {
+          expectMarker(/class="act-content"/, "Statutory Instrument")(html);
+          if (!matchesSiIdentity(html, year, number)) unverifiedIdentity("Statutory Instrument");
+        }
+      })
       .catch(notFound(`No S.I. No. ${number} of ${year} in the Irish Statute Book.`, "Use legislation_list_sis to find SI numbers for a year."));
-    const doc = parseSiPage(result.value);
+    if (!matchesSiIdentity(result.value, year, number)) unverifiedIdentity("Statutory Instrument");
+    const doc = parseSiPage(result.value, { year, number });
     if (!doc) throw new ToolError("NOT_FOUND", `No S.I. No. ${number} of ${year} in the Irish Statute Book.`);
     const body = clip(doc.text, max_chars);
     return envelope(legislationInfo, {
@@ -345,6 +387,10 @@ const getSiTool = defineTool({
         warnings: [NOT_LEGAL_ADVICE, ENACTED_NOT_AMENDED, "The explanatory note is not part of the instrument and is not a legal interpretation."]
       },
       url,
+      citation: {
+        kind: "record", record_id: `${year}/si/${number}`, canonical_url: url, publisher,
+        version: "made", as_of: doc.made, snippet: quotePrefix(doc.text), ...snapshotEvidence(result)
+      },
       cached: result.cached,
       stale: result.stale,
       truncated: body.truncated
@@ -461,11 +507,12 @@ export const legislationModule: SourceModule = {
     const m = key.match(/^(\d{4})\/(\d{1,3})(?:\/s(\w+))?$/);
     if (!m) throw new ToolError("BAD_ARGS", "Legislation ids look like 'legislation:2018/7' or 'legislation:2018/7/s2'.");
     const [y, n, s] = [Number(m[1]), Number(m[2]), m[3]];
-    const { act } = await loadAct(ctx, y, n);
+    const result = await loadAct(ctx, y, n);
+    const { act } = result;
     if (s) {
       const text = sectionText(act.xml, s);
       if (text === undefined) throw new ToolError("NOT_FOUND", `${act.title} has no section ${s}.`);
-      return { id: `legislation:${key}`, title: `${act.title}, section ${s}`, text, url: sectionUri(y, n, s), metadata: { year: y, number: n, section: s, licence: legislationInfo.licence } };
+      return { id: `legislation:${key}`, title: `${act.title}, section ${s}`, text, url: sectionUri(y, n, s), metadata: { year: y, number: n, section: s, licence: legislationInfo.licence }, citation: { kind: "record", record_id: `${y}/${n}/s${s}`, canonical_url: sectionUri(y, n, s), ...enactedEvidence(result, text) } };
     }
     const toc = listSections(act.xml).map((x) => `${x.number}. ${x.heading}`).join("\n");
     return {
@@ -473,7 +520,8 @@ export const legislationModule: SourceModule = {
       title: act.title,
       text: `${act.title} (Number ${n} of ${y}), enacted ${act.enacted ?? "unknown"}.\n\nSections:\n${toc}`,
       url: act.url,
-      metadata: { year: y, number: n, enacted: act.enacted, licence: legislationInfo.licence }
+      metadata: { year: y, number: n, enacted: act.enacted, licence: legislationInfo.licence },
+      citation: { kind: "record", record_id: `${y}/${n}`, canonical_url: act.url, ...enactedEvidence(result) }
     };
   }
 };

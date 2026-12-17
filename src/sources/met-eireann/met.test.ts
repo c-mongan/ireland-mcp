@@ -30,6 +30,7 @@ describe("Met Éireann module", () => {
       precipitation_probability_pct: 1.5,
       symbol: "Cloud"
     });
+    expect(body.citations[0]).toMatchObject({ canonical_url: body.url, as_of: body.data.model_run, publisher: "Met Éireann" });
     expect(body.truncated).toBe(true);
     expect(body.attribution).toContain("Met Éireann");
     expect(body.licence).toBe("CC BY 4.0");
@@ -38,6 +39,7 @@ describe("Met Éireann module", () => {
   it("returns station observations and guards the silent Dublin fallback", async () => {
     const { body } = await callTool(mod, "met_get_observations", { station: "dublin airport" }, fakeFetch(routes));
     expect(body.data.latest).toMatchObject({ time: "2026-10-05T03:00", temperature_c: expect.any(Number), humidity_pct: expect.any(Number) });
+    expect(body.citations[0]).toMatchObject({ record_id: "Dublin Airport", as_of: "2026-10-05T03:00", canonical_url: body.url });
     const malin = await callTool(mod, "met_get_observations", { station: "Malin Head" }, fakeFetch(routes));
     expect(malin.body.error.code).toBe("NOT_FOUND");
     const unknown = await callTool(mod, "met_get_observations", { station: "Atlantis" }, fakeFetch(routes));

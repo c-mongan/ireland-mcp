@@ -4,6 +4,7 @@
  * every step is charged against a deterministic work budget, and rows, cells and joins are capped.
  */
 import { z } from "zod";
+import { citationsWithin, documentationCitation, mergeCitations, STALE_WARNING } from "./citations.js";
 import { MAX_MAX_TOKENS } from "./envelope.js";
 import { ToolError } from "./errors.js";
 import { cellsEqual, compareCells, evaluate, exprSize, normText, orderCells, parseExpr, toNum, type Expr } from "./expr.js";
@@ -773,15 +774,17 @@ async function execute(modules: SourceModule[], input: QueryInput, ctx: ToolCont
   });
   const echo = { tables: refs.map(({ alias }, i) => ({ alias, table_id: loaded[i]!.table_id, ...(input.tables[i]!.steps?.length ? { steps: input.tables[i]!.steps } : {}) })), ...(input.from ? { from: input.from } : {}), ...(input.steps ? { steps: input.steps } : {}), ...(input.limit ? { limit: input.limit } : {}) };
   const now = (options.now ?? ctx.now)();
+  const citations = mergeCitations(loaded.flatMap(table => table.citations));
+  const maxChars = (input.max_tokens ?? QUERY_LIMITS.defaultMaxTokens) * 4;
   const evidence = {
+    citations: citations.length ? citations : [documentationCitation(now)],
     source: "ireland_query (computed on this server from the inputs listed)",
     licence: "Each input keeps its own licence; see inputs.",
     attribution: [...new Set(loaded.map((t) => t.provenance.attribution))].join(" "),
     retrieved_at: now.toISOString(),
     cached: loaded.every((t) => t.provenance.cached),
-    ...(loaded.some((t) => t.provenance.stale) ? { stale: true } : {})
+    ...(loaded.some((t) => t.provenance.stale) ? { stale: true, freshness_warning: STALE_WARNING } : {})
   };
-  const maxChars = (input.max_tokens ?? QUERY_LIMITS.defaultMaxTokens) * 4;
 
   if (!input.steps || input.steps.length === 0) {
     if (input.from !== undefined && !tables.has(input.from)) throw bad(`from: no table with alias "${input.from}".`);
@@ -820,7 +823,21 @@ async function execute(modules: SourceModule[], input: QueryInput, ctx: ToolCont
 }
 
 /** Keeps whole rows (never cut strings) until the result fits the budget, and says what was dropped. */
-function fit(result: Record<string, unknown> & { data: Record<string, unknown> }, maxChars: number, path: "data.rows" | "data.tables"): Record<string, unknown> {
+function fit(full: Record<string, unknown> & { data: Record<string, unknown> }, maxChars: number, path: "data.rows" | "data.tables"): Record<string, unknown> {
+  const all = Array.isArray(full.citations) ? full.citations : [];
+  // Rows get the same budget they had before citations existed; whole citations go into the room left,
+  // and one compact citation may overrun the budget slightly.
+  const withoutCitations: Record<string, unknown> & { data: Record<string, unknown> } = { ...full };
+  const freshness = withoutCitations.freshness_warning;
+  delete withoutCitations.citations;
+  delete withoutCitations.freshness_warning;
+  const fitted = fitRows(withoutCitations, maxChars, path);
+  const rest = { ...fitted, ...(typeof freshness === "string" ? { freshness_warning: freshness } : {}) };
+  const { kept, omitted } = citationsWithin(all, maxChars - JSON.stringify(rest).length - `,"citations":,"citations_omitted":${all.length}`.length);
+  return { ...rest, citations: kept, ...(omitted ? { citations_omitted: omitted } : {}) };
+}
+
+function fitRows(result: Record<string, unknown> & { data: Record<string, unknown> }, maxChars: number, path: "data.rows" | "data.tables"): Record<string, unknown> {
   const size = (v: unknown) => JSON.stringify(v).length;
   if (size(result) <= maxChars) return result;
   if (path === "data.tables") {

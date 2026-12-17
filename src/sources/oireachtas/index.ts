@@ -436,8 +436,10 @@ async function fetchById(key: string, ctx: ToolContext) {
   const bill = key.match(/^bill\/(\d{4})\/(\d+)$/);
   if (bill) {
     const list = await getList(ctx, "legislation", { bill_year: bill[1], bill_no: bill[2], lang: "en" });
-    if (!list.results[0]) throw new ToolError("NOT_FOUND", `No bill ${bill[1]}/${bill[2]}.`);
-    const b = summariseBill(list.results[0]);
+    // Cite only the bill that was asked for, never the first result of a looser match.
+    const raw = list.results.find((r: Json) => String(r?.bill?.billYear) === bill[1] && String(Number(r?.bill?.billNo)) === String(Number(bill[2])));
+    if (!raw) throw new ToolError("NOT_FOUND", `No bill ${bill[1]}/${bill[2]}.`);
+    const b = summariseBill(raw);
     const text = [
       `${b.title} (${b.bill})`,
       `Status: ${b.status}. Source: ${b.source}. Origin: ${b.origin_house ?? "?"}.`,

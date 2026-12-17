@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { TieredCache, CacheResult, Validator } from "./cache.js";
 import type { SourceCard } from "./cards.js";
+import type { CitationInput } from "./citations.js";
 import type { Envelope, SourceInfo } from "./envelope.js";
 import type { HttpClient, HttpOptions } from "./http.js";
 
@@ -87,6 +88,8 @@ export interface SearchHit {
   id: string;
   title: string;
   url: string;
+  /** Citation link built by the adapter from a validated id; kept out of the search text. */
+  citation_url?: string;
 }
 
 export interface FetchedDocument {
@@ -95,6 +98,8 @@ export interface FetchedDocument {
   text: string;
   url: string;
   metadata: Record<string, unknown>;
+  /** Citation details for the gateway, kept out of the ChatGPT-shaped document text. */
+  citation?: CitationInput;
 }
 
 /** Catalogue domains, in display order. */

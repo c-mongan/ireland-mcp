@@ -5,6 +5,7 @@
  * ireland_call with the same arguments already allows, and its arguments are re-validated every time.
  */
 import { z } from "zod";
+import { mergeCitations, withCitationReads, type Citation } from "./citations.js";
 import type { Envelope } from "./envelope.js";
 import { MAX_LIMIT } from "./envelope.js";
 import { ToolError } from "./errors.js";
@@ -42,6 +43,7 @@ export interface LoadedTable {
   args: Record<string, unknown>;
   rows: Row[];
   columns: Array<{ name: string; type: ColumnType }>;
+  citations: Citation[];
   provenance: {
     source: string;
     url: string;
@@ -153,15 +155,19 @@ async function pageHandler(tool: AnyTool, args: Record<string, unknown>, ctx: To
   const schema = z.object(tool.inputSchema);
   const rows: unknown[] = [];
   const urls: string[] = [];
+  const citations: Citation[] = [];
+  let pages = 0;
   let first: Envelope | undefined;
   let cached = true;
   let stale = false;
   for (let page = 0; ; page += 1) {
     if (page >= MAX_TABLE_PAGES) throw tooLarge(tool, `it needs more than ${MAX_TABLE_PAGES} upstream pages`);
     const callArgs = schema.parse({ ...args, ...(hasLimit ? { limit: pageSize } : {}), ...(hasOffset ? { offset: rows.length } : {}) });
-    const env = (await tool.handler(callArgs, ctx)) as Envelope;
+    const env = await withCitationReads(ctx.now, () => tool.handler(callArgs, ctx)) as Envelope;
     if (!isPlainObject(env) || !("data" in env)) throw new ToolError("UPSTREAM_DOWN", `${tool.name} returned no envelope.`);
     first ??= env;
+    pages += 1;
+    citations.push(...env.citations);
     if (!urls.includes(env.url)) urls.push(env.url);
     cached &&= env.cached;
     stale ||= Boolean(env.stale);
@@ -178,7 +184,7 @@ async function pageHandler(tool: AnyTool, args: Record<string, unknown>, ctx: To
     if (!env.truncated) break;
     if (!hasOffset || pageRows.length === 0) throw tooLarge(tool, "the source cannot page past its first result page");
   }
-  return { rows, envelope: { ...first!, cached, ...(stale ? { stale: true } : {}) }, urls, pages: urls.length || 1 };
+  return { rows, envelope: { ...first!, citations: mergeCitations(citations), cached, ...(stale ? { stale: true } : {}) }, urls, pages };
 }
 
 function tooLarge(tool: AnyTool, why: string, maxRows = MAX_TABLE_ROWS): ToolError {
@@ -242,7 +248,7 @@ export function columnTypes(rows: readonly Row[]): Array<{ name: string; type: C
 export async function loadTable(modules: SourceModule[], ref: TableRef, ctx: ToolContext, maxRows = MAX_TABLE_ROWS): Promise<LoadedTable> {
   const { tool, module, args } = resolveTool(modules, ref);
   const parsedArgs = z.object(tool.inputSchema).parse(args) as Record<string, unknown>;
-  const loaded = tool.table!.load ? await tool.table!.load(parsedArgs, ctx, maxRows) : await pageHandler(tool, args, ctx, maxRows);
+  const loaded = await withCitationReads(ctx.now, () => tool.table!.load ? tool.table!.load(parsedArgs, ctx, maxRows) : pageHandler(tool, args, ctx, maxRows));
   if (loaded.rows.length > maxRows) throw tooLarge(tool, `it has ${loaded.rows.length} rows`, maxRows);
   let dropped = 0;
   const rows = loaded.rows.map((r) => {
@@ -258,6 +264,7 @@ export async function loadTable(modules: SourceModule[], ref: TableRef, ctx: Too
     args,
     rows,
     columns: columnTypes(rows),
+    citations: env.citations,
     provenance: {
       source: env.source,
       url: loaded.urls[0] ?? env.url,

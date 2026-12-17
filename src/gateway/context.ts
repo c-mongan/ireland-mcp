@@ -1,3 +1,4 @@
+import { noteCitationRead } from "./citations.js";
 import { TieredCache, type PersistentStore } from "./cache.js";
 import { HttpClient, type FetchLike, type HttpOptions } from "./http.js";
 import type { CachedJsonOptions, CachedTextOptions, ToolContext } from "./module.js";
@@ -15,10 +16,11 @@ export interface ContextOptions {
 }
 
 /** INTERNAL span per cached upstream read, flagging cache hits and stale fallbacks. */
-function traced<T extends { cached: boolean; stale: boolean }>(url: string, load: () => Promise<T>): Promise<T> {
+function traced<T extends { cached: boolean; stale: boolean; retrievedAt: Date }>(url: string, load: () => Promise<T>): Promise<T> {
   const source = sourceForUrl(url);
   return withSpan(`upstream ${source}`, SpanKind.INTERNAL, { "ireland_mcp.source.id": source }, async (span) => {
     const result = await load();
+    noteCitationRead(result.retrievedAt, result.stale);
     span.setAttributes({ "ireland_mcp.cache.hit": result.cached, "ireland_mcp.cache.stale": result.stale });
     return result;
   });

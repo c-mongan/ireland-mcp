@@ -14,6 +14,7 @@ export const tedInfo: SourceInfo = {
 };
 
 const TED_SEARCH = "https://api.ted.europa.eu/v3/notices/search";
+const noticeUrl = (id: string) => `https://ted.europa.eu/en/notice/-/detail/${encodeURIComponent(id)}`;
 const FIELDS = [
   "publication-number",
   "notice-title",
@@ -163,9 +164,13 @@ const getTool = defineTool({
   handler: async ({ id }, ctx) => {
     const query = `buyer-country=IRL AND publication-number=${id}`;
     const r = await searchTed(ctx, query, 1);
-    const notice = (r.value.notices ?? []).find((n) => n["publication-number"] === id) ?? r.value.notices?.[0];
+    const notice = (r.value.notices ?? []).find((n) => n["publication-number"] === id);
     if (!notice) throw new ToolError("NOT_FOUND", `No Irish TED notice found for ${id}.`);
-    return envelope(tedInfo, { data: { notice: normalise(notice), raw: notice }, url: link(notice) ?? TED_SEARCH, cached: r.cached, stale: r.stale });
+    return envelope(tedInfo, {
+      data: { notice: normalise(notice), raw: notice }, url: link(notice) ?? TED_SEARCH, cached: r.cached, stale: r.stale,
+      // Built from the matched, pattern-checked publication number, never from a publisher-supplied link.
+      citation: { kind: "record", record_id: id, canonical_url: noticeUrl(id) }
+    });
   }
 });
 
@@ -177,10 +182,14 @@ export const tedModule: SourceModule = {
   tools: [searchTool, getTool],
   search: async (query, limit, ctx): Promise<SearchHit[]> => {
     const r = await searchTed(ctx, buildQuery({ text: query }), Math.min(limit, 10));
-    return (r.value.notices ?? []).map(normalise).map((n) => ({ id: `ted:${n.id}`, title: n.title ?? n.id, url: n.links.html ?? tedInfo.homepage }));
+    return (r.value.notices ?? []).map(normalise).map((n) => ({
+      id: `ted:${n.id}`, title: n.title ?? n.id, url: n.links.html ?? tedInfo.homepage,
+      ...(/^\d{6}-\d{4}$/.test(n.id) ? { citation_url: noticeUrl(n.id) } : {})
+    }));
   },
   fetchById: async (key, ctx): Promise<FetchedDocument> => {
     const r = await getTool.handler({ id: key }, ctx) as { data: { notice: ReturnType<typeof normalise> }; url: string };
-    return { id: `ted:${key}`, title: r.data.notice.title ?? key, text: JSON.stringify(r.data.notice), url: r.url, metadata: { source: tedInfo.id, licence: tedInfo.licence, attribution: tedInfo.attribution } };
+    return { id: `ted:${key}`, title: r.data.notice.title ?? key, text: JSON.stringify(r.data.notice), url: r.url, metadata: { source: tedInfo.id, licence: tedInfo.licence, attribution: tedInfo.attribution },
+      citation: { record_id: key, canonical_url: noticeUrl(key) } };
   }
 };

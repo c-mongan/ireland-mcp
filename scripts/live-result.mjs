@@ -52,6 +52,8 @@ export function assessResult(result, label = "", { requireOperationTag = true } 
   if (!Number.isFinite(Date.parse(body.retrieved_at))) return fail("Invalid retrieval timestamp.");
   if (typeof body.cached !== "boolean" || typeof body.truncated !== "boolean") return fail("Missing cache/truncation flags.");
   if (body.stale !== undefined && typeof body.stale !== "boolean") return fail("Invalid stale flag.");
+  const citationProblem = citationContractProblem(body.citations);
+  if (citationProblem) return fail(citationProblem);
   if (requestedOperation && requireOperationTag && body.operation === undefined) {
     return fail("Result does not identify the requested operation.");
   }
@@ -68,4 +70,21 @@ export function assessResult(result, label = "", { requireOperationTag = true } 
   }
   if (body.stale === true) return { status: "DEGRADED", body, reason: "Stale cache is not fresh live proof." };
   return { status: "PASS", body };
+}
+
+const isoOrNull = (value) => value === null || (nonempty(value) && Number.isFinite(Date.parse(value)));
+
+/** Every live data result needs at least one public citation link with licence, attribution and both date fields. */
+export function citationContractProblem(citations) {
+  if (!array(citations) || citations.length === 0) return "Missing citations.";
+  for (const c of citations) {
+    if (!object(c)) return "Invalid citation.";
+    let url;
+    try { url = new URL(c.canonical_url); } catch { return "Citation lacks a canonical URL."; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return "Citation URL is not a public link.";
+    if (!("licence" in c) || (c.licence !== null && !nonempty(c.licence))) return "Citation lacks a licence field.";
+    if (!nonempty(c.attribution)) return "Citation lacks attribution.";
+    if (!("retrieved_at" in c) || !isoOrNull(c.retrieved_at) || !("as_of" in c) || !isoOrNull(c.as_of)) return "Citation dates are missing or invalid.";
+  }
+  return undefined;
 }

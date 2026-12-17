@@ -43,7 +43,32 @@ export interface SiDocument {
   text: string;
 }
 
-const ELI_META = /<meta\s+about="[^"]*"\s+property="eli:([a-z_]+)"\s+(content|resource)="([^"]*)"/gi;
+const ELI_META = /<meta\s+about="([^"]*)"\s+property="eli:([a-z_]+)"\s+(content|resource)="([^"]*)"/gi;
+
+function metadataHead(html: string): string {
+  return html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1]?.replace(/<!--[\s\S]*?-->/g, "") ?? "";
+}
+
+const siSubject = (year: number, number: number) => `eisb:${year}/si/${number}/made`;
+
+/** The ELI LegalResource identifies the document year, number and kind; the explicit number and type must agree. */
+export function matchesSiIdentity(html: string, year: number, number: number): boolean {
+  const head = metadataHead(html);
+  const subject = siSubject(year, number);
+  // Attribute order is not significant in HTML: find each <meta> tag typed as an ELI LegalResource, then read its about.
+  const resources = [...head.matchAll(/<meta\b[^>]*>/gi)]
+    .map((m) => m[0])
+    .filter((tag) => /\btypeof="eli:LegalResource"/i.test(tag))
+    .map((tag) => [tag, /\babout="([^"]*)"/i.exec(tag)?.[1]] as const);
+  if (resources.length !== 1 || resources[0]?.[1] !== subject) return false;
+  const entries = [...head.matchAll(ELI_META)];
+  const numbers = entries.filter((entry) => entry[2]?.toLowerCase() === "number");
+  const types = entries.filter((entry) => entry[2]?.toLowerCase() === "type_document");
+  return numbers.length === 1 && numbers[0]?.[1] === subject && numbers[0][3]?.toLowerCase() === "content"
+    && numbers[0][4] === String(number)
+    && types.length === 1 && types[0]?.[1] === subject && types[0][3]?.toLowerCase() === "resource"
+    && /^https?:\/\/www\.irishstatutebook\.ie\/resources\/resource-type#SI$/.test(types[0][4] ?? "");
+}
 
 /**
  * Keeps only ELI references on the eISB or data.europa.eu hosts, upgraded to https. They are returned as
@@ -65,11 +90,13 @@ export function eliLink(raw: string): string | null {
 }
 
 /** Parses a made-SI page (/eli/{y}/si/{n}/made/en/html): ELI metadata plus the body text. */
-export function parseSiPage(html: string): SiDocument | undefined {
+export function parseSiPage(html: string, identity?: { year: number; number: number }): SiDocument | undefined {
+  const subject = identity && siSubject(identity.year, identity.number);
   const meta = new Map<string, string[]>();
-  for (const m of html.matchAll(ELI_META)) {
-    const key = m[1]!.toLowerCase();
-    meta.set(key, [...(meta.get(key) ?? []), m[3]!]);
+  for (const m of metadataHead(html).matchAll(ELI_META)) {
+    if (subject && m[1] !== subject && m[1] !== `${subject}/en`) continue;
+    const key = m[2]!.toLowerCase();
+    meta.set(key, [...(meta.get(key) ?? []), m[4]!]);
   }
   const title = htmlText(meta.get("title")?.[0] ?? html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "").replace(/^S\.I\. No\. \d+\/\d{4} - /, "");
   const start = html.search(/<div class="act-content" id="act">/);

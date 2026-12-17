@@ -3,6 +3,7 @@ import { HOUR } from "../../gateway/context.js";
 import { bound, envelope, MAX_LIMIT, type SourceInfo } from "../../gateway/envelope.js";
 import { NO_STORE } from "../../gateway/cache.js";
 import { ToolError } from "../../gateway/errors.js";
+import { quotePrefix, snapshotEvidence } from "../citationEvidence.js";
 import type { SourceCard } from "../../gateway/cards.js";
 import { defineTool, type Domain, type SourceModule, type ToolContext } from "../../gateway/module.js";
 
@@ -40,6 +41,7 @@ export interface CkanPackage {
   license_title?: string | null;
   license_url?: string | null;
   metadata_modified?: string;
+  version?: string;
   organization?: { name: string; title: string } | null;
   resources?: CkanResource[];
   tags?: Array<{ name: string }>;
@@ -147,7 +149,8 @@ function sanitiseResource(resource: unknown): CkanResource | undefined {
  */
 function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPackage {
   const value: unknown = unwrap(body, portal);
-  if (!isRecord(value) || typeof value.id !== "string" || !value.id || typeof value.name !== "string" || !value.name) {
+  // The name becomes the dataset's citation URL path, so it must be a plain CKAN URL name.
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id || typeof value.name !== "string" || !DATASET_ID.test(value.name)) {
     malformedCkan(portal);
   }
   const orgName = isRecord(value.organization) ? optionalString(value.organization.name) ?? "" : "";
@@ -167,6 +170,7 @@ function unwrapPackage(body: CkanEnvelope<CkanPackage>, portal: string): CkanPac
     license_title: optionalString(value.license_title),
     license_url: optionalString(value.license_url),
     metadata_modified: optionalString(value.metadata_modified) ?? undefined,
+    version: optionalString(value.version)?.trim() || undefined,
     organization: orgTitle ? { name: orgName, title: orgTitle } : null,
     resources,
     tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is { name: string } => isRecord(tag) && typeof tag.name === "string") : []
@@ -219,6 +223,15 @@ export function createCkanModule(config: CkanConfig): SourceModule {
     url: datasetUrl(p.name)
   });
 
+  function datasetEvidence(p: CkanPackage) {
+    return {
+      licence: p.license_title?.trim() || null,
+      as_of: p.metadata_modified ?? null,
+      snippet: quotePrefix(p.notes),
+      ...(p.version ? { version: p.version } : {})
+    };
+  }
+
   async function packageSearch(ctx: ToolContext, params: Record<string, string>) {
     const url = `${api}/package_search?${new URLSearchParams(params).toString()}`;
     const rows = params.rows === undefined ? undefined : Number(params.rows);
@@ -229,14 +242,22 @@ export function createCkanModule(config: CkanConfig): SourceModule {
     return { url, value: unwrapPackageSearch(result.value, portal, rows), cached: result.cached, stale: result.stale };
   }
 
+  /** A dataset answered under another slug or id is not the record that was asked for. */
+  function requested(p: CkanPackage, id: string): CkanPackage {
+    if (p.name !== id && p.id !== id) {
+      throw new ToolError("NOT_FOUND", `${portal} returned a different dataset for "${id}".`, { hint: "Search for the dataset again and use its current URL name.", retryable: false });
+    }
+    return p;
+  }
+
   async function packageShow(ctx: ToolContext, id: string) {
     if (!DATASET_ID.test(id)) throw new ToolError("BAD_ARGS", `Dataset id must be the dataset's URL name, e.g. '${ex.dataset}'.`);
     const url = `${api}/package_show?id=${encodeURIComponent(id)}`;
     const result = await ctx.cachedJson<CkanEnvelope<CkanPackage>>(url, ttl, {
       label: portal,
-      validate: (body) => { unwrapPackage(body, portal); }
+      validate: (body) => { requested(unwrapPackage(body, portal), id); }
     });
-    return { url, value: unwrapPackage(result.value, portal), cached: result.cached, stale: result.stale };
+    return { ...result, value: requested(unwrapPackage(result.value, portal), id) };
   }
 
   const searchTool = defineTool({
@@ -289,6 +310,14 @@ export function createCkanModule(config: CkanConfig): SourceModule {
           }))
         },
         url: datasetUrl(p.name),
+        citation: {
+          record_id: p.id,
+          canonical_url: datasetUrl(p.name),
+          kind: "dataset",
+          publisher: p.organization?.title?.trim() || undefined,
+          ...datasetEvidence(p),
+          ...snapshotEvidence(result)
+        },
         cached: result.cached,
         stale: result.stale
       });
@@ -350,7 +379,8 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       return result.value.results.map((p) => ({ id: `${info.id}:${p.name}`, title: `${p.title} (${portal})`, url: datasetUrl(p.name) }));
     },
     async fetchById(key, ctx) {
-      const { value: p } = await packageShow(ctx, key);
+      const result = await packageShow(ctx, key);
+      const p = result.value;
       const text = [
         p.title,
         p.organization?.title ? `Publisher: ${p.organization.title}` : "",
@@ -369,7 +399,11 @@ export function createCkanModule(config: CkanConfig): SourceModule {
         title: p.title,
         text,
         url: datasetUrl(p.name),
-        metadata: { source: info.id, publisher: p.organization?.title ?? null, licence: p.license_title ?? null, modified: p.metadata_modified ?? null }
+        metadata: { source: info.id, publisher: p.organization?.title ?? null, licence: p.license_title ?? null, modified: p.metadata_modified ?? null },
+        citation: {
+          canonical_url: datasetUrl(p.name), kind: "dataset", record_id: p.id,
+          publisher: p.organization?.title?.trim() || undefined, ...datasetEvidence(p), ...snapshotEvidence(result)
+        }
       };
     }
   };

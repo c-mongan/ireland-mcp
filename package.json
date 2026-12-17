@@ -58,6 +58,7 @@
     "legal:stdio": "node packages/irish-legal-mcp/src/cli.mjs mcp",
     "legal:browser": "playwright test --config packages/irish-legal-mcp/playwright.config.mjs",
     "eval": "node scripts/eval.mjs",
+    "eval:citations": "vitest run src/gateway/citations.test.ts",
     "eval:multistep": "npm run build && node evals/multistep/run.mjs",
     "eval:multistep:test": "node --test evals/multistep/multistep.test.mjs",
     "eval:discovery": "npm run build && node evals/multistep/discovery.mjs",

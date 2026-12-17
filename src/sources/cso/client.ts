@@ -1,4 +1,5 @@
 import { ToolError } from "../../gateway/errors.js";
+import type { CacheResult } from "../../gateway/cache.js";
 import type { ToolContext } from "../../gateway/module.js";
 import { DAY } from "../../gateway/context.js";
 import { assertJsonStat, type JsonStat } from "./jsonStat.js";
@@ -57,7 +58,7 @@ function assertRpcOk(response: RpcResponse<unknown>): void {
   if (response.result === undefined) throw new ToolError("UPSTREAM_DOWN", "CSO PxStat returned no result.");
 }
 
-async function rpc<T>(ctx: ToolContext, method: string, params: unknown): Promise<{ value: T; cached: boolean; stale: boolean }> {
+async function rpc<T>(ctx: ToolContext, method: string, params: unknown): Promise<CacheResult<T>> {
   const body = JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 });
   const result = await ctx.cachedJson<RpcResponse<T>>(CSO_RPC, CSO_TTL, {
     method: "POST",
@@ -66,7 +67,7 @@ async function rpc<T>(ctx: ToolContext, method: string, params: unknown): Promis
     label: "CSO PxStat",
     validate: assertRpcOk
   });
-  return { value: result.value.result as T, cached: result.cached, stale: result.stale };
+  return { ...result, value: result.value.result as T };
 }
 
 export function searchTables(ctx: ToolContext, query: string) {
@@ -76,10 +77,23 @@ export function searchTables(ctx: ToolContext, query: string) {
   });
 }
 
+/** A response naming another table must not be cited as the requested one. */
+function assertTable(value: unknown, code: string): unknown {
+  const v = value as { extension?: { matrix?: unknown }; href?: unknown } | null;
+  const matrix = typeof v?.extension?.matrix === "string" ? v.extension.matrix : undefined;
+  const fromHref = typeof v?.href === "string" ? /\/PxStat\.Data\.Cube_API\.\w+\/([A-Za-z0-9]+)\//.exec(v.href)?.[1] : undefined;
+  // Reject a response that names another table. One naming no table at all is served as before (not verified).
+  const conflict = [matrix, fromHref].find((named) => named !== undefined && named.toUpperCase() !== code.toUpperCase());
+  if (conflict) {
+    throw new ToolError("UPSTREAM_DOWN", `CSO returned table ${conflict} for a request for ${code}.`, { retryable: false, hint: "Try again later or open the table on data.cso.ie." });
+  }
+  return value;
+}
+
 export async function readMetadata(ctx: ToolContext, code: string) {
   const result = await ctx.cachedJson<unknown>(metadataUrl(code), CSO_TTL, {
     label: "CSO PxStat",
-    validate: (value) => void assertJsonStat(value)
+    validate: (value) => void assertTable(assertJsonStat(value), code)
   });
   return { ...result, value: result.value as JsonStat };
 }
@@ -98,5 +112,5 @@ export async function readDataset(ctx: ToolContext, code: string, filters: Recor
     },
     version: "2.0"
   });
-  return { ...result, value: assertJsonStat(result.value) as JsonStat };
+  return { ...result, value: assertTable(assertJsonStat(result.value), code) as JsonStat };
 }

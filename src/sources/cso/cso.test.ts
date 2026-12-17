@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createContext } from "../../gateway/context.js";
 import { fakeFetch, type Route } from "../../../test/helpers/fakeFetch.js";
@@ -23,6 +24,8 @@ const routes: Route[] = [
   { match: /ReadMetadata\/F1015\//, file: f("metadata-F1015.json") },
   rpcRoute("ReadDataset", "data-F1015-ennis.json", (b) => b.includes("b3b65574-81c9-4263-af16-048810b790f0")),
   { match: /ReadMetadata\/ZZZ99\//, status: 404, body: "NotFound" },
+  // Other F1015 town requests get the F1015 fixture: a response naming another table is rejected as the wrong record.
+  rpcRoute("ReadDataset", "data-F1015-ennis.json", (b) => b.includes('"matrix":"F1015"')),
   rpcRoute("ReadDataset", "data-F1001-dublin.json", (b) => b.includes('"index":["02"]') && b.includes('"1"')),
   rpcRoute("ReadDataset", "data-F1001-2016-2022.json")
 ];
@@ -166,6 +169,29 @@ describe("CSO module", () => {
     expect(county.body.data).toMatchObject({ area: "Galway", level: "county", table: "F1001" });
   });
 
+  it("refuses to cite a response that names a different table", async () => {
+    const fetch = fakeFetch([{ match: /ReadMetadata\/F1001\//, file: f("metadata-F1015.json") }]);
+    const { ok, body } = await callTool(csoModule, "cso_get_table_metadata", { table_code: "F1001" }, fetch);
+    expect(ok).toBe(false);
+    expect(body.error.message).toMatch(/F1015 for a request for F1001/);
+  });
+
+  it("uses the official href as table identity when matrix is absent", async () => {
+    const other = JSON.parse(readFileSync(f("metadata-F1015.json"), "utf8"));
+    delete other.extension.matrix;
+    const fetch = fakeFetch([{ match: /ReadMetadata\/F1001\//, body: JSON.stringify(other) }]);
+    const { ok } = await callTool(csoModule, "cso_get_table_metadata", { table_code: "F1001" }, fetch);
+    expect(ok).toBe(false);
+  });
+
+  it("still serves metadata that names no table, as before", async () => {
+    const plain = JSON.parse(readFileSync(f("metadata-F1001.json"), "utf8"));
+    delete plain.extension.matrix;
+    delete plain.href;
+    const { ok } = await callTool(csoModule, "cso_get_table_metadata", { table_code: "F1001" }, fakeFetch([{ match: /ReadMetadata\/F1001\//, body: JSON.stringify(plain) }]));
+    expect(ok).toBe(true);
+  });
+
   it("cso_area_profile asks which town when a name is ambiguous", async () => {
     const { body } = await callTool(csoModule, "cso_area_profile", { area: "Milltown" }, fakeFetch(routes));
     expect(body.error.code).toBe("BAD_ARGS");
@@ -177,6 +203,35 @@ describe("CSO module", () => {
     const fetch = fakeFetch(routes);
     expect((await callTool(csoModule, "cso_area_profile", { area: "Atlantis" }, fetch)).body.error.code).toBe("NOT_FOUND");
     expect((await callTool(csoModule, "cso_area_profile", { area: "Cork", years: ["2020"] }, fetch)).body.error.code).toBe("BAD_ARGS");
+  });
+
+  it("cites the PxStat table and distinguishes publication from cache retrieval", async () => {
+    const stored = "2026-10-26T12:00:00.000Z";
+    let now = new Date(stored);
+    const fetch = fakeFetch([
+      { match: (url) => url.includes(".ReadMetadata/F1001/") && now.toISOString() !== stored, status: 503, body: "down" },
+      ...routes
+    ]);
+    const ctx = createContext({ fetch, now: () => now, env: {} });
+    const args = { table_code: "f1001" };
+    const first = await callTool(csoModule, "cso_get_table_metadata", args, ctx);
+    const citation = {
+      record_id: "F1001", kind: "dataset", canonical_url: "https://data.cso.ie/table/F1001",
+      publisher: "Central Statistics Office, Ireland", as_of: "2023-06-29T11:00:00Z",
+      snippet: "Population at Each Census", retrieved_at: stored
+    };
+    expect(first.body.citations).toEqual([expect.objectContaining(citation)]);
+    now = new Date("2026-11-26T12:00:00Z");
+    const fallback = await callTool(csoModule, "cso_get_table_metadata", args, ctx);
+    expect(fallback.body.citations).toEqual([expect.objectContaining({ ...citation, stale: true })]);
+    const doc = await csoModule.fetchById!("F1001", ctx);
+    expect(doc.citation).toMatchObject({ stale: true, retrieved_at: stored, publisher: citation.publisher, as_of: citation.as_of, snippet: citation.snippet });
+    expect(Object.keys(doc.metadata).sort()).toEqual(["api", "attribution", "licence", "source"]);
+  });
+
+  it("cites the CSO data snapshot rather than the metadata timestamp", async () => {
+    const { body } = await callTool(csoModule, "cso_get_data", { table_code: "F1001", limit: 1 }, fakeFetch(routes));
+    expect(body.citations).toEqual([expect.objectContaining({ record_id: "F1001", kind: "dataset", as_of: "2023-06-29T11:00:00.000Z" })]);
   });
 
   it("supports cross-source search and fetch", async () => {

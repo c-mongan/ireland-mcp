@@ -145,6 +145,7 @@ export async function queryLayer(ctx: ToolContext, layerUrl: string, options: Qu
   let cached = true;
   let stale = false;
   let lastUrl = "";
+  const reads: Array<{ url: string; retrievedAt: Date; stale: boolean }> = [];
 
   for (let offset = start; features.length < cap; offset += pageSize) {
     const query = new URLSearchParams({
@@ -164,6 +165,7 @@ export async function queryLayer(ctx: ToolContext, layerUrl: string, options: Qu
       validate: assertArcGisOk,
       ...(options.cachePrefix ? { cacheKey: `${options.cachePrefix} ${lastUrl}` } : {})
     });
+    reads.push({ url: lastUrl, retrievedAt: result.retrievedAt, stale: result.stale });
     cached &&= result.cached;
     stale ||= result.stale;
     const page = result.value.features ?? [];
@@ -174,7 +176,7 @@ export async function queryLayer(ctx: ToolContext, layerUrl: string, options: Qu
   }
 
   /** transferLimit: ArcGIS's own flag on the last page, true when more features follow it. */
-  return { url: lastUrl, features, exceeded: exceeded || features.length >= cap, transferLimit, cached, stale };
+  return { url: lastUrl, reads, features, exceeded: exceeded || features.length >= cap, transferLimit, cached, stale };
 }
 
 
@@ -198,7 +200,7 @@ export async function countLayer(ctx: ToolContext, layerUrl: string, options: Pi
       }
     }
   });
-  return { url, count: result.value.count as number, cached: result.cached, stale: result.stale };
+  return { url, count: result.value.count as number, retrievedAt: result.retrievedAt, cached: result.cached, stale: result.stale };
 }
 
 export interface LayerStatistic {

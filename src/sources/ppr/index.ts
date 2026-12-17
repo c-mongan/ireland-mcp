@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { makeCitation, type Citation } from "../../gateway/citations.js";
 import { DAY, HOUR } from "../../gateway/context.js";
-import { DEFAULT_LIMIT, envelope, MAX_LIMIT, type SourceInfo } from "../../gateway/envelope.js";
+import { DEFAULT_LIMIT, envelope, MAX_LIMIT, type EnvelopeInput, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
 import { defineTool, type SourceModule, type ToolContext } from "../../gateway/module.js";
-import { pprIndexStoreFromEnv, type PprIndex, type PprIndexStore } from "./indexStore.js";
-import { COUNTIES, csvUrl, parsePprCsv, toSale, type County, type SaleRow } from "./parse.js";
+import { pprIndexStoreFromEnv, type PprIndexStore } from "./indexStore.js";
+import { COUNTIES, csvUrl, parsePprCsv, toSale, type SaleRow } from "./parse.js";
 import { pprCard } from "./card.js";
 
 export const pprInfo: SourceInfo = {
@@ -19,6 +20,13 @@ export const pprInfo: SourceInfo = {
 const PUBLIC_URL = "https://www.propertypriceregister.ie/website/npsra/pprweb.nsf/PPR?OpenForm";
 const MAX_LIVE_YEARS = 3;
 const FIRST_YEAR = 2010;
+
+function oldestRetrieval(citations: Citation[]): Date | undefined {
+  const times = citations.flatMap(({ retrieved_at }) => retrieved_at === null ? [] : [Date.parse(retrieved_at)]);
+  return times.length ? new Date(Math.min(...times)) : undefined;
+}
+
+type LoadedSales = Omit<EnvelopeInput<unknown>, "data"> & { rows: SaleRow[]; source: string };
 
 const filterShape = {
   county: z.enum(COUNTIES).optional().describe("County, e.g. 'Galway'. Required when the national index has not been built."),
@@ -92,48 +100,80 @@ export function createPprModule(options: PprModuleOptions = {}): SourceModule {
   let store = options.store;
   const getStore = (ctx: ToolContext) => (store ??= pprIndexStoreFromEnv(ctx.env));
 
-  async function readIndex(ctx: ToolContext): Promise<PprIndex | undefined> {
+  async function readIndex(ctx: ToolContext) {
     try {
-      const r = await ctx.cache.getOrLoad("ppr:index:v1", HOUR, async () => {
+      return await ctx.cache.getOrLoad("ppr:index:v1", HOUR, async () => {
         const index = await getStore(ctx).read();
         if (!index) throw new Error("no index");
         return index;
       });
-      return r.value;
     } catch {
       return undefined;
     }
   }
 
-  async function load(ctx: ToolContext, f: Filters): Promise<{ rows: SaleRow[]; source: string; url: string; cached: boolean; stale: boolean }> {
+  async function load(ctx: ToolContext, f: Filters): Promise<LoadedSales> {
     const years = yearsFor(f, ctx.now());
-    const index = await readIndex(ctx);
-    if (index && years.every((y) => index.years.includes(y))) {
-      return { rows: index.rows, source: `index built ${index.built_at}`, url: PUBLIC_URL, cached: true, stale: false };
+    const snapshot = await readIndex(ctx);
+    const index = snapshot?.value;
+    if (snapshot && index && years.every((y) => index.years.includes(y))) {
+      // Without a lower date bound, indexed rows from earlier years can also contribute.
+      const first = f.from && years.length ? years[0]! : FIRST_YEAR;
+      const last = years.at(-1) ?? Math.max(...index.years);
+      const covered = [...new Set(index.years)].filter(y => y >= first && y <= last).sort((a, b) => a - b);
+      const citations = covered.flatMap(year => {
+        const file = index.files?.[year];
+        if (file?.url !== csvUrl(year)) return [];
+        const citation = makeCitation(pprInfo, file.url, { kind: "dataset", retrieved_at: file.retrieved_at });
+        return citation.retrieved_at === null ? [] : [citation];
+      });
+      const recorded = citations.length === covered.length;
+      if (!recorded) citations.push(makeCitation(pprInfo, PUBLIC_URL, { kind: "lookup" }));
+      return {
+        rows: index.rows,
+        // Same source string as before citations; which CSVs were read is in the citations.
+        source: `index built ${index.built_at}`,
+        url: PUBLIC_URL,
+        cached: true,
+        stale: snapshot.stale,
+        retrievedAt: oldestRetrieval(citations) ?? snapshot.retrievedAt,
+        citations
+      };
     }
     if (!f.county) {
       throw new ToolError("BAD_ARGS", "Give a county: the national index for those years is not available on this server.", {
         hint: index ? `The national index covers ${index.years.join(", ")}; other years need a county.` : "Add county, e.g. 'Dublin'."
       });
     }
+    // Live county downloads need at least one published year; an empty range must not become valid zero data.
+    if (!years.length) {
+      throw new ToolError("BAD_ARGS", "No published calendar years in that range.", { hint: "Use a date range that includes the current year or an earlier year." });
+    }
     if (years.length > MAX_LIVE_YEARS) {
       throw new ToolError("BAD_ARGS", `Ask for at most ${MAX_LIVE_YEARS} calendar years at a time.`);
     }
-    const county = f.county as County;
+    const county = f.county;
     let cached = true;
     let stale = false;
     const rows: SaleRow[] = [];
+    const citations: Citation[] = [];
     for (const year of years) {
       const url = csvUrl(year, county);
       const r = await ctx.cache.getOrLoad(`ppr:${year}:${county}`, DAY, async () =>
         parsePprCsv(await ctx.http.bytes(url, { label: "Property Price Register", maxBytes: 20 * 1024 * 1024, timeoutMs: 30_000 }))
       );
       rows.push(...r.value);
+      citations.push(makeCitation(pprInfo, url, { kind: "dataset", retrieved_at: r.retrievedAt.toISOString(), stale: r.stale }));
       cached &&= r.cached;
       stale ||= r.stale;
     }
     rows.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
-    return { rows, source: `live county CSV ${years.join(", ")}`, url: csvUrl(years.at(-1)!, county), cached, stale };
+    return {
+      rows, source: `live county CSV ${years.join(", ")}`,
+      // Legacy url stays the latest direct CSV download, as before citations; each file read is in citations.
+      url: csvUrl(years.at(-1)!, county),
+      cached, stale, citations, retrievedAt: oldestRetrieval(citations)!
+    };
   }
 
   const searchSales = defineTool({
@@ -150,16 +190,14 @@ export function createPprModule(options: PprModuleOptions = {}): SourceModule {
       offset: z.number().int().min(0).max(100_000).default(0).describe("Matching sales to skip.")
     },
     handler: async ({ sort, limit, offset, ...f }, ctx) => {
-      const r = await load(ctx, f);
-      const matches = applyFilters(r.rows, f);
+      const { rows, source, ...evidence } = await load(ctx, f);
+      const matches = applyFilters(rows, f);
       if (sort !== "date_desc") matches.sort((a, b) => (sort === "price_desc" ? b[4] - a[4] : a[4] - b[4]));
       const items = matches.slice(offset, offset + limit);
       const more = offset + items.length < matches.length;
       return envelope(pprInfo, {
-        data: { total: matches.length, source: r.source, offset, next_offset: more ? offset + items.length : null, sales: items.map(toSale) },
-        url: r.url,
-        cached: r.cached,
-        stale: r.stale,
+        ...evidence,
+        data: { total: matches.length, source, offset, next_offset: more ? offset + items.length : null, sales: items.map(toSale) },
         truncated: more
       });
     }
@@ -172,14 +210,12 @@ export function createPprModule(options: PprModuleOptions = {}): SourceModule {
       "Median, mean and quartile sale prices from the Property Price Register for a county, area (address words) or Eircode prefix and date range. Excludes non-market sales by default.",
     inputSchema: filterShape,
     handler: async (f, ctx) => {
-      const r = await load(ctx, f);
-      const matches = applyFilters(r.rows, f);
+      const { rows, source, ...evidence } = await load(ctx, f);
+      const matches = applyFilters(rows, f);
       const [first, last] = [matches.at(-1)?.[0] ?? null, matches[0]?.[0] ?? null];
       return envelope(pprInfo, {
-        data: { ...priceStats(matches), first_sale: first, last_sale: last, filters: f, source: r.source },
-        url: r.url,
-        cached: r.cached,
-        stale: r.stale
+        ...evidence,
+        data: { ...priceStats(matches), first_sale: first, last_sale: last, filters: f, source }
       });
     }
   });

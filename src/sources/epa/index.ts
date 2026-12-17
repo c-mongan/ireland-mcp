@@ -107,6 +107,7 @@ const waterbodyTool = defineTool({
     const url = `${WFD_BASE}/waterbody/${encodeURIComponent(code)}`;
     const result = await getJson<WfdWaterbody>(ctx, url);
     if (!result.value.Code) throw new ToolError("NOT_FOUND", `No EPA WFD waterbody found for ${code}.`);
+    if (String(result.value.Code) !== code) throw new ToolError("NOT_FOUND", `EPA returned waterbody ${String(result.value.Code)} for ${code}.`, { retryable: false });
     return envelope(epaInfo, { data: compactWaterbody(result.value), url: result.url, cached: result.cached, stale: result.stale });
   }
 });
@@ -125,7 +126,12 @@ export const epaModule: SourceModule = {
   async fetchById(key: string, ctx: ToolContext): Promise<FetchedDocument> {
     const code = key.replace(/^wfd:/, "");
     const result = await getJson<WfdWaterbody>(ctx, `${WFD_BASE}/waterbody/${encodeURIComponent(code)}`);
+    // Cite only the waterbody that was asked for; a missing or different code (string or number) is not it.
+    if (result.value.Code === undefined || result.value.Code === null || String(result.value.Code) !== code) {
+      throw new ToolError("NOT_FOUND", `EPA did not return waterbody ${code}.`, { retryable: false });
+    }
     const body = compactWaterbody(result.value);
-    return { id: `${epaInfo.id}:wfd:${code}`, title: `${body.name ?? code} WFD waterbody`, text: JSON.stringify(body, null, 2), url: result.url, metadata: { source: epaInfo.id, code, licence: epaInfo.licence, attribution: epaInfo.attribution } };
+    return { id: `${epaInfo.id}:wfd:${code}`, title: `${body.name ?? code} WFD waterbody`, text: JSON.stringify(body, null, 2), url: result.url, metadata: { source: epaInfo.id, code, licence: epaInfo.licence, attribution: epaInfo.attribution },
+      citation: { kind: "record", record_id: code, canonical_url: result.url } };
   }
 };
