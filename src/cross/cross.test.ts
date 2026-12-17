@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { fakeFetch, parseToolText, type Route } from "../../test/helpers/fakeFetch.js";
+import { applyBudget } from "../gateway/envelope.js";
 import { createContext } from "../gateway/context.js";
 import { ToolError } from "../gateway/errors.js";
 import type { SourceModule, ToolContext } from "../gateway/module.js";
@@ -51,6 +52,27 @@ describe("cross-source tools", () => {
     expect(ok).toBe(true);
     expect(Object.keys(body)).toEqual(["results"]);
     expect(body.results.map((r: { id: string }) => r.id)).toEqual(["a:x-0", "b:x-0", "a:x-1", "a:x-2"]);
+  });
+
+  it.each([4, 12])("keeps the legacy 100-token text budget for %i hits with citations", async (count) => {
+    const source = fakeModule("a", count);
+    const search = crossSourceTools([source]).find(tool => tool.name === "search")!;
+    const full = await source.search!("test", 20, ctx);
+    const expected = applyBudget({ results: full }, 100, { annotate: false }) as { results: typeof full };
+    const output = await runTool(search, "cross", { query: "test", max_tokens: 100 }, ctx);
+    expect(expected.results.length).toBeGreaterThan(0);
+    expect(parseToolText(output)).toEqual(expected);
+    const ids = expected.results.map(hit => hit.id);
+    // Citations fill only the room the legacy text leaves (possibly none): a prefix of the returned hits, the rest counted.
+    const cited = (output.structuredContent?.citations ?? []) as Array<{ record_id: string }>;
+    // Citations add nothing beyond the budget; only the truncation counts that describe the cut text may.
+    const structured: Record<string, unknown> = { ...output.structuredContent };
+    for (const key of ["truncated", "returned", "total"]) delete structured[key];
+    expect(JSON.stringify(structured).length).toBeLessThanOrEqual(400);
+    expect(cited.map(c => c.record_id)).toEqual(ids.slice(0, cited.length));
+    expect(output.structuredContent?.citations_omitted ?? 0).toBe(ids.length - cited.length);
+    if (ids.length < full.length) expect(output.structuredContent).toMatchObject({ truncated: true, returned: ids.length, total: full.length });
+    else expect(output.structuredContent).not.toHaveProperty("truncated");
   });
 
   it("search answers within the per-source deadline when one source hangs", async () => {

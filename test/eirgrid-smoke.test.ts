@@ -11,6 +11,7 @@ const sample = { source: "eirgrid", tool: "grid_get_status", check: (data: { dem
 const envelope = {
   operation: "grid_get_status", source: "EirGrid Smart Grid Dashboard",
   url: "https://www.smartgriddashboard.com/", licence: "Public information", attribution: "EirGrid",
+  citations: [{ source_id: "eirgrid", source: "EirGrid Smart Grid Dashboard", publisher: "EirGrid", record_id: null, canonical_url: "https://www.smartgriddashboard.com/", kind: "lookup", licence: "Public information", attribution: "EirGrid", retrieved_at: "2026-10-28T17:00:00.000Z", as_of: null }],
   retrieved_at: "2026-10-28T17:00:00Z", cached: false, truncated: false
 };
 const result = (data: unknown) => ({ content: [{ type: "text", text: JSON.stringify({ ...envelope, data }) }] });

@@ -37,6 +37,51 @@ describe("CKAN modules", () => {
     expect(bad.body.error.code).toBe("BAD_ARGS");
   });
 
+  it("cites the CKAN dataset publisher, licence and metadata revision", async () => {
+    const stored = "2026-10-26T12:00:00.000Z";
+    let now = new Date(stored);
+    const ctx = createContext({ fetch: fakeFetch(routes), now: () => now, env: {} });
+    const expected = {
+      kind: "dataset", record_id: "177e32de-cb85-4c1c-bb12-7188c6c49aa1", canonical_url: "https://data.gov.ie/dataset/moby-bikes",
+      publisher: "Dublin City Council", licence: "Creative Commons Attribution 4.0", as_of: "2026-09-22T08:33:45.696631",
+      snippet: expect.stringMatching(/^Moby is a licensed dockless bike-share scheme within the Dublin region\./), retrieved_at: stored
+    };
+    const { body } = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "moby-bikes" }, ctx);
+    expect(body.citations).toEqual([expect.objectContaining(expected)]);
+    now = new Date("2026-10-26T12:05:00Z");
+    const doc = await dataGovIeModule.fetchById!("moby-bikes", ctx);
+    expect(doc.citation).toMatchObject({ publisher: expected.publisher, licence: expected.licence, as_of: expected.as_of, snippet: expected.snippet, retrieved_at: stored, stale: false });
+    // The ChatGPT-shaped document metadata keeps its established fields.
+    expect(Object.keys(doc.metadata).sort()).toEqual(["licence", "modified", "publisher", "source"]);
+  });
+
+  it("cites a supplied CKAN version without assuming an unstated licence or publication date", async () => {
+    const fetch = fakeFetch([{
+      match: /package_show\?id=versioned-data/,
+      body: JSON.stringify({ success: true, result: { id: "versioned-id", name: "versioned-data", title: "Versioned data", version: "2.1" } })
+    }]);
+    const ctx = createContext({ fetch, env: {} });
+    const { body } = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "versioned-data" }, ctx);
+    expect(body.citations[0]).toMatchObject({ version: "2.1", licence: null, as_of: null });
+    expect(body.citations[0]).not.toHaveProperty("snippet");
+    const doc = await dataGovIeModule.fetchById!("versioned-data", ctx);
+    expect(doc.citation).toMatchObject({ version: "2.1", licence: null, as_of: null });
+    expect(doc.metadata).toEqual({ source: "data-gov-ie", publisher: null, licence: null, modified: null });
+  });
+
+  it("refuses to cite a different dataset than the one requested", async () => {
+    const fetch = fakeFetch([{ match: /package_show\?id=asked-for/, body: JSON.stringify({ success: true, result: { id: "other-id", name: "something-else", title: "Something else" } }) }]);
+    const { ok, body } = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "asked-for" }, fetch);
+    expect(ok).toBe(false);
+    expect(body.error.code).toBe("NOT_FOUND");
+  });
+
+  it("rejects a dataset whose URL name is not a plain CKAN name", async () => {
+    const fetch = fakeFetch([{ match: /package_show\?id=asked-for/, body: JSON.stringify({ success: true, result: { id: "asked-for", name: "../evil/path", title: "Evil" } }) }]);
+    const { ok } = await callTool(dataGovIeModule, "datagov_get_dataset", { id: "asked-for" }, fetch);
+    expect(ok).toBe(false);
+  });
+
   it("queries a Smart Dublin datastore table", async () => {
     const fetch = fakeFetch(routes);
     const { body } = await callTool(

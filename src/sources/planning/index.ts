@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { makeCitation } from "../../gateway/citations.js";
 import { envelope, MAX_LIMIT, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
 import { defineTool, type SourceModule } from "../../gateway/module.js";
@@ -15,6 +16,9 @@ export const planningInfo: SourceInfo = {
   attribution: "© Department of Housing, Local Government and Heritage.",
   homepage: "https://data-housinggovie.opendata.arcgis.com/maps/housinggovie::irishplanningapplications"
 };
+
+const planningCitation = ({ url, retrievedAt, stale }: { url: string; retrievedAt: Date; stale: boolean }) =>
+  makeCitation(planningInfo, url, { retrieved_at: retrievedAt.toISOString(), stale });
 
 const fields = [
   "PlanningAuthority",
@@ -151,6 +155,7 @@ const searchTool = defineTool({
         applications
       },
       url: result.url,
+      citations: [...result.reads, ...(total ? [total] : [])].map(planningCitation),
       cached: result.cached && (total?.cached ?? true),
       stale: result.stale || Boolean(total?.stale),
       truncated: more
@@ -168,7 +173,7 @@ async function loadAll(filters: Filters, ctx: ToolContext, maxRows: number) {
     });
   }
   const seen = new Map<unknown, Record<string, unknown>>();
-  const urls = [total.url];
+  const reads = [{ url: total.url, retrievedAt: total.retrievedAt, stale: total.stale }];
   let cached = total.cached;
   let stale = total.stale;
   for (let offset = 0; offset < total.count; offset += ARCGIS_MAX_RECORDS) {
@@ -183,7 +188,7 @@ async function loadAll(filters: Filters, ctx: ToolContext, maxRows: number) {
       orderByFields: "OBJECTID ASC",
       ...TABLE_CACHE
     });
-    urls.push(page.url);
+    reads.push(...page.reads);
     cached &&= page.cached;
     stale ||= page.stale;
     for (const f of page.features) seen.set(f.attributes.OBJECTID, row(f.attributes));
@@ -194,8 +199,9 @@ async function loadAll(filters: Filters, ctx: ToolContext, maxRows: number) {
       hint: "Try again in about 15 minutes, when the cached copy refreshes. ireland_query never computes over a partial table."
     });
   }
-  const env: Envelope = envelope(planningInfo, { data: null, url: urls[1] ?? total.url, cached, stale, retrievedAt: ctx.now() });
-  return { rows: [...seen.values()], envelope: env, urls, pages: urls.length };
+  const citations = reads.map(planningCitation);
+  const env: Envelope = envelope(planningInfo, { data: null, url: total.url, cached, stale, citations });
+  return { rows: [...seen.values()], envelope: env, urls: reads.map(read => read.url), pages: reads.length };
 }
 
 const GROUPS = { council: "PlanningAuthority", decision: "Decision", status: "ApplicationStatus", type: "ApplicationType" } as const;

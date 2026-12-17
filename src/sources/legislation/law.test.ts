@@ -152,6 +152,10 @@ describe("legislation law tools", () => {
     expect(body.attribution).toMatch(/Oireachtas \(Open Data\) PSI Licence/);
     expect(body.url).toBe("https://www.irishstatutebook.ie/eli/cons/en/html#article12_2_1");
     expect(body.data).toMatchObject({ article: "12", heading: "ARTICLE 12", edition: "January 2020", total_paragraphs: 3, text_truncated: false });
+    expect(body.citations).toEqual([expect.objectContaining({
+      kind: "lookup", record_id: null, canonical_url: body.url, retrieved_at: now.toISOString()
+    })]);
+    expect(body.citations[0]).not.toHaveProperty("snippet");
     expect(body.data.paragraphs[2]).toMatchObject({ ref: "12.2.3", url: "https://www.irishstatutebook.ie/eli/cons/en/html#article12_3" });
     expect(body.data.warnings.join(" ")).toMatch(/Not legal advice.*January 2020.*Irish text prevails/);
   });
@@ -180,12 +184,41 @@ describe("legislation law tools", () => {
   it("returns an SI with bounded text and enacted-text warnings", async () => {
     const { body } = await call("legislation_get_si", { year: 2024, number: 3, max_chars: 500 });
     expect(body.data).toMatchObject({ citation: "S.I. No. 3 of 2024", made: "2024-01-08", text_truncated: true, transposes: ["http://data.europa.eu/eli/reg/2014/536/oj"] });
+    expect(body.citations).toEqual([expect.objectContaining({
+      kind: "record", record_id: "2024/si/3", version: "made", as_of: "2024-01-08",
+      canonical_url: body.url, snippet: expect.any(String), retrieved_at: now.toISOString()
+    })]);
     expect(body.data.text.length).toBeLessThanOrEqual(501);
     expect(body.data.warnings.join(" ")).toMatch(/Not legal advice.*not amended text/);
     const missing = await call("legislation_get_si", { year: 2024, number: 4999 });
     expect(missing.body.error).toMatchObject({ code: "NOT_FOUND", message: "No S.I. No. 4999 of 2024 in the Irish Statute Book." });
   });
 
+  it.each([
+    ["year", /eisb:2024\/si\/3\//g, "eisb:2023/si/3/"],
+    ["subject number", /eisb:2024\/si\/3\//g, "eisb:2024/si/4/"],
+    ["stated number", /property="eli:number" CONTENT="3"/, 'property="eli:number" CONTENT="4"'],
+    ["subject type", /eisb:2024\/si\/3\//g, "eisb:2024/act/3/"],
+    ["stated type", /resource-type#SI/, "resource-type#ACT"],
+    ["missing document number", /property="eli:number"/, 'property="eli:other"']
+  ])("rejects an SI with an unverifiable %s before citing or caching it", async (_field, from, to) => {
+    const html = read("si-2024-3.html");
+    expect(html).toMatch(from);
+    const fetch = fakeFetch([{ match: /\/si\/3\/made\/en\/html$/, body: html.replace(from, to) }]);
+    const ctx = createContext({ fetch, now: () => now, env: {} });
+    for (let i = 0; i < 2; i++) {
+      const { body } = await callTool(mod, "legislation_get_si", { year: 2024, number: 3 }, ctx);
+      expect(body.error).toMatchObject({ code: "UPSTREAM_DOWN", message: expect.stringMatching(/verify.*identity/i) });
+      expect(body.citations).toBeUndefined();
+    }
+    expect(fetch.calls).toHaveLength(2);
+  });
+
+  it("accepts the ELI LegalResource tag with its attributes in either order", async () => {
+    const html = read("si-2024-3.html").replace('<meta about="eisb:2024/si/3/made" typeof="eli:LegalResource" />', '<meta typeof="eli:LegalResource" about="eisb:2024/si/3/made" />');
+    const ctx = createContext({ fetch: fakeFetch([{ match: /\/si\/3\/made\/en\/html$/, body: html }]), now: () => now, env: {} });
+    expect((await callTool(mod, "legislation_get_si", { year: 2024, number: 3 }, ctx)).ok).toBe(true);
+  });
   it("does not cache a soft-error page as an SI", async () => {
     const fetch = fakeFetch(routes);
     const ctx = createContext({ fetch, now: () => now });

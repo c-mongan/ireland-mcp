@@ -145,5 +145,5 @@ node dist/src/cli.js
 1. Call `ireland_catalogue` to see domains, sources and operations.
 2. Call `ireland_describe` for arguments and examples.
 3. Call `ireland_call` with `{ "source": "...", "operation": "...", "args": { ... } }`.
-4. Cite the response source, licence and retrieval metadata in user-facing answers.
+4. Cite the response’s `citations` links and attribution, and disclose stale evidence.
 5. Use `?toolsets=all`, `?toolsets={source-id}` or `/mcp/x/{source-id}` only when you need typed tools listed up front.

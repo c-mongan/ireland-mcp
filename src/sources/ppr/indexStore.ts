@@ -7,6 +7,8 @@ export interface PprIndex {
   built_at: string;
   years: number[];
   rows: SaleRow[];
+  /** Upstream downloads used to build the index. Absent from older snapshots. */
+  files?: Record<number, { url: string; retrieved_at: string }>;
 }
 
 /** Where the nightly-built index lives: Blob Storage in Azure, a local file elsewhere. */

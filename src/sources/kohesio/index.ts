@@ -54,6 +54,7 @@ function searchProjects(query = "", region = "", minBudget?: number) {
   );
 }
 const snapshotMetadata = () => ({ ...load().metadata, exports: load().metadata.exports.map(({ columns: _columns, ...e }) => e) });
+const exportOf = (p: { programming_period: string }) => load().metadata.exports.find((e) => e.programming_period === p.programming_period)!;
 const evidence = () => ({ url: DATA_PAGE, cached: true, retrievedAt: new Date(load().metadata.exports[0]!.retrieved_at) });
 
 const searchTool = defineTool({
@@ -97,6 +98,8 @@ export const kohesioModule: SourceModule = {
   async fetchById(key: string, _ctx: ToolContext): Promise<FetchedDocument> {
     const p = getProject(key.replace(/^project:/, ""));
     return { id: `kohesio:${p.id}`, title: p.title, text: JSON.stringify({ ...p, snapshot: snapshotMetadata() }, null, 2),
-      url: p.url, metadata: { source: kohesioInfo.id, attribution: kohesioInfo.attribution, snapshot: snapshotMetadata() } };
+      url: p.url, metadata: { source: kohesioInfo.id, attribution: kohesioInfo.attribution, snapshot: snapshotMetadata() },
+      // The project URL is pattern-checked when the export is loaded; dates come from that export, not the request.
+      citation: { kind: "record", record_id: p.id, canonical_url: p.url, retrieved_at: exportOf(p).retrieved_at, as_of: exportOf(p).snapshot_date } };
   }
 };

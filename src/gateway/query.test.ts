@@ -132,6 +132,23 @@ describe("table handles", () => {
     ]);
   });
 
+  it("preserves each page URL, retrieval time and stale state in the query result", async () => {
+    const start = Date.UTC(2026, 11, 5, 10);
+    const paged = defineTool({
+      name: "demo_page_evidence", title: "Page evidence", description: "Fixture page evidence.",
+      inputSchema: { offset: z.number().optional() }, table: { rows: "items", pageSize: 1 },
+      async handler({ offset = 0 }) {
+        return envelope(info, { data: { items: [{ offset }] }, url: `https://example.ie/query?offset=${offset}`, retrievedAt: new Date(start + offset * 1000), cached: true, stale: offset === 1, truncated: offset === 0 });
+      }
+    });
+    const result = await runQuery([{ ...demo, tools: [paged] }], { tables: [t("a", paged.name)], steps: [{ limit: 2 }] }, ctx);
+    expect(result).toMatchObject({ stale: true, data: { rows: [{ offset: 0 }, { offset: 1 }] }, citations: [
+      { canonical_url: "https://example.ie/query?offset=0", retrieved_at: new Date(start).toISOString() },
+      { canonical_url: "https://example.ie/query?offset=1", retrieved_at: new Date(start + 1000).toISOString(), stale: true }
+    ] });
+    expect((result.citations as unknown[])[0]).not.toHaveProperty("stale");
+  });
+
   it("refuses tables over the row cap before paging, and never returns a partial table", async () => {
     await expect(loadTable(modules, { source: "demo", operation: "demo_big", args: { n: 10_001 } }, ctx)).rejects.toThrow(/10001 rows/);
     await expect(loadTable(modules, { source: "demo", operation: "demo_big", args: { n: 100 } }, ctx, 50)).rejects.toThrow(/limit 50 rows/);
@@ -391,10 +408,29 @@ describe("ireland_query limits", () => {
     expect(runningQueries()).toBe(0);
   });
 
+  it("keeps the answer row when page citations alone would fill the budget", async () => {
+    const r = await runQuery(modules, { tables: [t("a", "demo_big", { n: 5000 })], steps: [{ aggregate: { n: "count" } }], max_tokens: 500 }, ctx) as unknown as { data: { rows: Item[] }; citations: unknown[]; citations_omitted?: number };
+    expect(r.data.rows).toEqual([{ n: 5000 }]);
+    expect(r.citations.length).toBeGreaterThanOrEqual(1);
+    expect(r.citations_omitted).toBeGreaterThan(0);
+    expect(r.citations.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("returns every answer row that fits the budget without citations", async () => {
+    const r = await runQuery(modules, { tables: [t("a", "demo_big", { n: 5000 })], steps: [{ aggregate: { n: "count" }, group_by: ["k"] }, { sort: "k" }], max_tokens: 500 }, ctx) as unknown as { data: { rows: Item[] } };
+    expect(r.data.rows).toHaveLength(7);
+  });
+
   it("fits the result budget with whole rows and says so", async () => {
     const r = await runQuery(modules, { tables: [t("a", "demo_big", { n: 500 })], steps: [{ derive: { pad: "concat('x', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')" } }], limit: 500, max_tokens: 1000 }, ctx);
     const data = r.data as { rows: Item[]; returned: number; row_count: number };
-    expect(JSON.stringify(r).length).toBeLessThanOrEqual(4000);
+    // Rows keep the whole budget; only the one required compact citation may overrun it.
+    const answer: Record<string, unknown> = { ...(r as unknown as Record<string, unknown>) };
+    const citations = answer.citations as unknown[];
+    delete answer.citations;
+    delete answer.citations_omitted;
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(4000);
+    expect(citations.length).toBe(1);
     expect(data.returned).toBe(data.rows.length);
     expect(data.row_count).toBe(500);
     expect(r.truncated).toBe(true);

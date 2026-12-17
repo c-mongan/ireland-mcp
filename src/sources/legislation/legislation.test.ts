@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fakeFetch, type Route } from "../../../test/helpers/fakeFetch.js";
 import { callTool, fixturePath } from "../../../test/helpers/callTool.js";
@@ -43,6 +44,57 @@ describe("legislation module", () => {
     expect(body.data.text).not.toContain("Designation by appropriate authority");
     const missing = await callTool(mod, "legislation_get_section", { year: 2018, number: 7, section: "999" }, fakeFetch(routes));
     expect(missing.body.error.code).toBe("NOT_FOUND");
+  });
+
+  it("cites the enacted provision, including its ELI and a short quotation from that section", async () => {
+    const stored = "2026-10-26T12:00:00.000Z";
+    const ctx = createContext({ fetch: fakeFetch(routes), now: () => new Date(stored), env: {} });
+    const { body } = await callTool(mod, "legislation_get_section", { year: 2018, number: 7, section: "2" }, ctx);
+    const expected = {
+      kind: "record", record_id: "2018/7/s2", publisher: "Office of the Attorney General",
+      canonical_url: "https://www.irishstatutebook.ie/eli/2018/act/7/section/2/enacted/en/html",
+      as_of: "2018-05-24", version: "enacted", retrieved_at: stored,
+      snippet: expect.stringContaining("“Act of 1988” means the Data Protection Act 1988;")
+    };
+    expect(body.citations).toEqual([expect.objectContaining(expected)]);
+    const doc = await mod.fetchById!("2018/7/s2", ctx);
+    expect(doc.citation).toMatchObject({ publisher: expected.publisher, as_of: expected.as_of, version: "enacted", retrieved_at: stored, stale: false, snippet: expected.snippet });
+    expect(String(doc.citation?.snippet).split(/\s+/)).toHaveLength(25);
+    expect(doc.metadata).toEqual({ year: 2018, number: 7, section: "2", licence: expect.any(String) });
+  });
+
+  it.each([
+    ["year", "<year>2018</year>", "<year>2019</year>"],
+    ["number", "<number>7</number>", "<number>8</number>"],
+    ["type", "<act>", "<si><act>"],
+    ["conflicting declared type", "<!DOCTYPE act", "<!DOCTYPE si"],
+    ["missing number", "<number>7</number>", ""],
+    ["duplicate number", "<number>7</number>", "<number>7</number><number>8</number>"]
+  ])("rejects an Act with an unverifiable %s before citing or caching it", async (_field, from, to) => {
+    const xml = readFileSync(f("act-2018-7.xml"), "utf8");
+    expect(xml).toContain(from);
+    const fetch = fakeFetch([{ match: /\/act\/7\/enacted\/en\/xml$/, body: xml.replace(from, to) }]);
+    const ctx = createContext({ fetch, env: {} });
+    const args = { year: 2018, number: 7 };
+    for (const [tool, input] of [["legislation_get_act", args], ["legislation_get_section", { ...args, section: "2" }]] as const) {
+      const { body } = await callTool(mod, tool, input, ctx);
+      expect(body.error).toMatchObject({ code: "UPSTREAM_DOWN", message: expect.stringMatching(/verify.*identity/i) });
+      expect(body.citations).toBeUndefined();
+    }
+    await expect(mod.fetchById!("2018/7", ctx)).rejects.toMatchObject({ code: "UPSTREAM_DOWN" });
+    await expect(mod.fetchById!("2018/7/s2", ctx)).rejects.toMatchObject({ code: "UPSTREAM_DOWN" });
+    expect(fetch.calls).toHaveLength(4);
+  });
+
+  it("rejects section text when its printed number conflicts with the section ID", async () => {
+    const xml = readFileSync(f("act-2018-7.xml"), "utf8");
+    const wrongNumber = /(<sect id="SEC2">\s*<number>)2\./;
+    expect(xml).toMatch(wrongNumber);
+    const ctx = createContext({ fetch: fakeFetch([{ match: /\/act\/7\/enacted\/en\/xml$/, body: xml.replace(wrongNumber, (_match, prefix: string) => `${prefix}3.`) }]), env: {} });
+    const { body } = await callTool(mod, "legislation_get_section", { year: 2018, number: 7, section: "2" }, ctx);
+    expect(body.error).toMatchObject({ code: "UPSTREAM_DOWN", message: expect.stringMatching(/verify.*identity/i) });
+    expect(body.citations).toBeUndefined();
+    await expect(mod.fetchById!("2018/7/s2", ctx)).rejects.toMatchObject({ code: "UPSTREAM_DOWN" });
   });
 
   it("maps unknown Acts and impossible years to typed errors", async () => {

@@ -7,7 +7,7 @@ import { assessResult } from "../scripts/live-result.mjs";
 import { operationContracts } from "../scripts/live-contracts.mjs";
 import { TOOLS as legalTools } from "../packages/irish-legal-mcp/src/service.mjs";
 const result = (body: unknown, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(body) }], isError });
-const envelope = { operation: "met_get_warnings", data: { count: 0, warnings: [] }, source: "Met Éireann", url: "https://www.met.ie/", licence: "CC BY 4.0", attribution: "Met Éireann", retrieved_at: "2026-10-07T08:00:00Z", cached: false, truncated: false };
+const envelope = { operation: "met_get_warnings", data: { count: 0, warnings: [] }, source: "Met Éireann", url: "https://www.met.ie/", licence: "CC BY 4.0", attribution: "Met Éireann", citations: [{ source_id: "met-eireann", source: "Met Éireann", publisher: "Met Éireann", record_id: null, canonical_url: "https://www.met.ie/warnings", kind: "lookup", licence: "CC BY 4.0", attribution: "Met Éireann", retrieved_at: "2026-10-07T08:00:00.000Z", as_of: null }], retrieved_at: "2026-10-07T08:00:00Z", cached: false, truncated: false };
 
 describe("live result acceptance", () => {
   it("does not count an incomplete empty GSI response as healthy coverage", () => {
@@ -95,3 +95,8 @@ it("rejects inherited operation names", () => {
   expect(assessResult(result({ ...envelope, operation: "constructor", data: { garbage: true } }), "cross/constructor").status).toBe("FAIL");
 });
 
+it("fails a live data result without a usable citation", () => {
+    for (const citations of [undefined, [], [{ ...envelope.citations[0], canonical_url: "not a url" }], [{ ...envelope.citations[0], attribution: "" }], [{ ...envelope.citations[0], as_of: "soon" }]]) {
+      expect(assessResult(result({ ...envelope, citations }), "met-eireann/met_get_warnings")).toMatchObject({ status: "FAIL", reason: expect.stringMatching(/[Cc]itation/) });
+    }
+});

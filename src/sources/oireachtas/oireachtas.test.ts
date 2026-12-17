@@ -97,6 +97,8 @@ describe("Oireachtas module", () => {
     const bill = await mod.fetchById!(hits[0]!.id.replace("oireachtas:", ""), ctx);
     expect(bill.text).toContain("Status:");
     await expect(mod.fetchById!("nonsense", ctx)).rejects.toThrow("Unknown Oireachtas id");
+    // A looser upstream match must not be cited under the requested bill id.
+    await expect(mod.fetchById!("bill/1999/1", ctx)).rejects.toThrow("No bill 1999/1");
   });
 
   it("joins an Act to its bill, stages and Irish Statute Book ELI", async () => {

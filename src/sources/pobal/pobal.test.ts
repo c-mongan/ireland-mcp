@@ -52,3 +52,8 @@ it("reports a missing Pobal area instead of inventing an empty score", async () 
   const ctx = createContext({ fetch: async () => Response.json({ success: true, result: { records: [] } }) });
   await expect(pobalModule.fetchById!("missing", ctx)).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
+
+it("refuses to cite a different electoral division than the one requested", async () => {
+  const ctx = createContext({ fetch: async () => Response.json({ success: true, result: { records: [{ ED_ID_STR: "68002", ED_ENGLISH: "OTHER", TOTPOP22: "10", Index22_ED_std_rel_wt: 1, Index22_ED_rel_wt_lab: "Average" }] } }) });
+  await expect(pobalModule.fetchById!("068001", ctx)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});

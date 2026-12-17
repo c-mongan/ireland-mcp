@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
-import { createContext } from "../../gateway/context.js";
+import { createContext, DAY } from "../../gateway/context.js";
 import { createAppServer } from "../../registry.js";
 import { fakeFetch } from "../../../test/helpers/fakeFetch.js";
 import { callTool } from "../../../test/helpers/callTool.js";
@@ -9,7 +9,7 @@ import { planningModule } from "../planning/index.js";
 import { censusAreasModule } from "../census-areas/index.js";
 import { heritageModule } from "../heritage/index.js";
 import { environmentSitesModule } from "../environment-sites/index.js";
-import { queryLayer } from "./client.js";
+import { ARCGIS_MAX_RECORDS, queryLayer } from "./client.js";
 
 const features = (attributes: Record<string, unknown>[]) => JSON.stringify({ features: attributes.map((a) => ({ attributes: a })) });
 
@@ -55,6 +55,34 @@ describe("allowlisted ArcGIS sources", () => {
     expect(page).toContain("orderByFields=ReceivedDate+DESC,OBJECTID+DESC");
   });
 
+  it("cites the exact planning count separately from the rows even when only the count is stale", async () => {
+    const first = new Date("2026-12-05T10:00:00Z");
+    let now = first;
+    const fetch = fakeFetch([
+      { match: url => url.includes("returnCountOnly=true") && now !== first, body: JSON.stringify({ error: { code: 500, message: "Count unavailable" } }) },
+      { match: /returnCountOnly=true/, body: JSON.stringify({ count: 12 }) },
+      { match: /resultOffset=0/, body: features([{ ApplicationNumber: "fixture-1" }]) },
+      { match: /resultOffset=1/, body: features([{ ApplicationNumber: "fixture-2" }]) }
+    ]);
+    const ctx = createContext({ fetch, now: () => now });
+    const args = { council: "Galway City Council", limit: 1 };
+    const lookup = (offset: number) => callTool(planningModule, "planning_search", { ...args, offset }, ctx);
+    expect((await lookup(0)).ok).toBe(true);
+    now = new Date(first.getTime() + DAY);
+    const { ok, body } = await lookup(1);
+    expect(ok).toBe(true);
+    expect(body.data).toMatchObject({ total: 12, applications: [{ application_ref: "fixture-2" }], next_offset: 2 });
+    const countUrl = fetch.calls.find(call => call.url.includes("returnCountOnly=true"))!.url;
+    const rowUrl = fetch.calls.find(call => call.url.includes("resultOffset=1"))!.url;
+    expect(body.citations).toHaveLength(2);
+    expect(body.citations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ canonical_url: countUrl, retrieved_at: first.toISOString(), stale: true }),
+      expect.objectContaining({ canonical_url: rowUrl, retrieved_at: now.toISOString() })
+    ]));
+    expect(body.citations.find((citation: { canonical_url: string }) => citation.canonical_url === rowUrl)).not.toHaveProperty("stale");
+    expect(body).toMatchObject({ url: rowUrl, stale: true, freshness_warning: expect.any(String) });
+  });
+
   it("never points next_offset at an empty page, and trusts ArcGIS's more-rows flag over an older count", async () => {
     const fetch = fakeFetch([
       { match: (url) => url.includes("returnCountOnly=true"), body: JSON.stringify({ count: 130 }) },
@@ -79,6 +107,7 @@ describe("allowlisted ArcGIS sources", () => {
     const { body } = await callTool(planningModule, "planning_search", { council: "Carlow County Council", limit: 5 }, fetch);
     expect(body.data.total).toBeNull();
     expect(body.data.total_note).toMatch(/Total unknown/);
+    expect(body.citations).toMatchObject([{ canonical_url: body.url }]);
     expect(body.truncated).toBe(false);
   });
 
@@ -221,6 +250,7 @@ describe("allowlisted ArcGIS sources", () => {
     const table = await loadTable([planningModule], { source: "planning", operation: "planning_search", args: { council: "Galway City Council" } }, createContext({ fetch: ok }));
     expect(table.rows.map((r) => r.application_ref)).toEqual(["A1", "A2", "A3"]);
     expect(table.provenance).toMatchObject({ pages: 2, licence: "CC BY 4.0" });
+    expect(table.citations).toMatchObject(ok.calls.map(({ url }) => ({ canonical_url: url, retrieved_at: expect.any(String) })));
 
     const changed = fakeFetch([
       { match: (url) => url.includes("returnCountOnly=true"), body: JSON.stringify({ count: 4 }) },
@@ -231,6 +261,22 @@ describe("allowlisted ArcGIS sources", () => {
     const huge = fakeFetch([{ match: (url) => url.includes("returnCountOnly=true"), body: JSON.stringify({ count: 38_018 }) }]);
     await expect(loadTable([planningModule], { source: "planning", operation: "planning_search", args: { from: "2024-01-01" } }, createContext({ fetch: huge }))).rejects.toThrow(/38018 planning applications match/);
     expect(huge.calls).toHaveLength(1);
+  });
+
+  it("cites the planning count and every data page with its own retrieval time", async () => {
+    const { loadTable } = await import("../../gateway/table.js");
+    const start = Date.UTC(2026, 11, 5, 10);
+    let now = start;
+    const upstream = fakeFetch([
+      { match: /returnCountOnly=true/, body: JSON.stringify({ count: ARCGIS_MAX_RECORDS + 1 }) },
+      { match: /resultOffset=0/, body: features(Array.from({ length: ARCGIS_MAX_RECORDS }, (_, i) => ({ OBJECTID: i + 1 }))) },
+      { match: new RegExp(`resultOffset=${ARCGIS_MAX_RECORDS}`), body: features([{ OBJECTID: ARCGIS_MAX_RECORDS + 1 }]) }
+    ]);
+    const ctx = createContext({ now: () => new Date(now), fetch: (url, opts) => { now += 1_000; return upstream(url, opts); } });
+    const table = await loadTable([planningModule], { source: "planning", operation: "planning_search", args: { council: "Galway City Council" } }, ctx);
+    expect(table.rows).toHaveLength(ARCGIS_MAX_RECORDS + 1);
+    expect(table.provenance.pages).toBe(3);
+    expect(table.citations).toMatchObject(upstream.calls.map(({ url }, i) => ({ canonical_url: url, retrieved_at: new Date(start + (i + 1) * 1_000).toISOString() })));
   });
 
   it("gets a planning application by reference through ireland_call", async () => {

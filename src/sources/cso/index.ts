@@ -12,7 +12,9 @@ import {
   tableUrl
 } from "./client.js";
 import { geoIntent, LEVEL_VOCABULARY, mergeResults, rankByLevel, tableLevels } from "./geoRank.js";
-import { cellCount, dimensions, rows } from "./jsonStat.js";
+import { quotePrefix, snapshotEvidence } from "../citationEvidence.js";
+import type { CacheResult } from "../../gateway/cache.js";
+import { cellCount, dimensions, rows, type JsonStat } from "./jsonStat.js";
 import { GEO_LEVELS, normaliseGeoLevel, type GeoLevel } from "../../gateway/cards.js";
 import { csoCard } from "./card.js";
 
@@ -23,6 +25,21 @@ export const csoInfo: SourceInfo = {
   attribution: "Source: Central Statistics Office, Ireland (www.cso.ie), licensed under CC BY 4.0.",
   homepage: "https://data.cso.ie"
 };
+
+function tableEvidence(result: CacheResult<JsonStat>) {
+  const { value } = result;
+  return {
+    publisher: typeof value.extension?.copyright?.name === "string" && value.extension.copyright.name.trim()
+      ? value.extension.copyright.name.trim() : "Central Statistics Office, Ireland",
+    as_of: typeof value.updated === "string" ? value.updated : null,
+    snippet: quotePrefix(value.label),
+    ...snapshotEvidence(result)
+  };
+}
+
+function tableCitation(code: string, result: CacheResult<JsonStat>) {
+  return { record_id: code, canonical_url: tableUrl(code), kind: "dataset" as const, ...tableEvidence(result) };
+}
 
 const limit = z.number().int().min(1).max(MAX_LIMIT).default(50).describe("Maximum rows to return (1-500).");
 const tableCode = z.string().min(2).max(40).describe("CSO table code, e.g. F1001 (population at each census).");
@@ -128,6 +145,7 @@ const metadataTool = defineTool({
         notes: (result.value.note ?? []).slice(0, 3)
       },
       url: tableUrl(code),
+      citation: tableCitation(code, result),
       cached: result.cached,
       stale: result.stale,
       truncated
@@ -202,8 +220,9 @@ async function getData({ table_code, filters }: { table_code: string; filters: R
         total_rows: decoded.total
       },
       url: tableUrl(code),
+      citation: { ...tableCitation(code, data), stale: data.stale || meta.stale },
       cached: data.cached,
-      stale: data.stale,
+      stale: data.stale || meta.stale,
       truncated: decoded.total > decoded.rows.length
     });
 }
@@ -266,8 +285,9 @@ async function townProfile(ctx: ToolContext, area: string, countyLabels: string[
       note: `Town figures come from Census ${year} only (F1015), so no change is computed.`
     },
     url: tableUrl(F1015.table),
+    citation: { ...tableCitation(F1015.table, data), stale: data.stale || meta.stale },
     cached: data.cached,
-    stale: data.stale
+    stale: data.stale || meta.stale
   });
 }
 
@@ -318,8 +338,9 @@ const areaProfileTool = defineTool({
     return envelope(csoInfo, {
       data: { area: county.label, level: "county", code: county.code, table: F1001.table, census: byYear, change },
       url: tableUrl(F1001.table),
+      citation: { ...tableCitation(F1001.table, data), stale: data.stale || meta.stale },
       cached: data.cached,
-      stale: data.stale
+      stale: data.stale || meta.stale
     });
   }
 });
@@ -353,7 +374,8 @@ async function fetchById(key: string, ctx: ToolContext) {
     title: meta.value.label ?? code,
     text,
     url: tableUrl(code),
-    metadata: { source: csoInfo.name, licence: csoInfo.licence, attribution: csoInfo.attribution, api: metadataUrl(code) }
+    metadata: { source: csoInfo.name, licence: csoInfo.licence, attribution: csoInfo.attribution, api: metadataUrl(code) },
+    citation: tableCitation(code, meta)
   };
 }
 

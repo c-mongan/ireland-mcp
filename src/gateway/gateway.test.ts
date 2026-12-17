@@ -20,6 +20,7 @@ describe("envelope", () => {
     expect(envelope(info, { data: [1], url: "https://example.ie/x", retrievedAt: at })).toEqual({
       data: [1],
       source: "Demo Source",
+      citations: [{ source_id: "demo", source: "Demo Source", publisher: "Demo Source", record_id: null, canonical_url: "https://example.ie/x", kind: "lookup", licence: "CC BY 4.0", attribution: "Demo", retrieved_at: at.toISOString(), as_of: null }],
       url: "https://example.ie/x",
       licence: "CC BY 4.0",
       attribution: "Demo",
@@ -75,13 +76,13 @@ describe("TieredCache", () => {
     let now = 0;
     const cache = new TieredCache({ now: () => now });
     const first = await cache.getOrLoad("k", 1000, async () => "v1");
-    expect(first).toEqual({ value: "v1", cached: false, stale: false });
-    expect(await cache.getOrLoad("k", 1000, async () => "v2")).toEqual({ value: "v1", cached: true, stale: false });
+    expect(first).toEqual({ value: "v1", cached: false, stale: false, retrievedAt: new Date(0) });
+    expect(await cache.getOrLoad("k", 1000, async () => "v2")).toEqual({ value: "v1", cached: true, stale: false, retrievedAt: new Date(0) });
     now = 5000;
     const stale = await cache.getOrLoad("k", 1000, async () => {
       throw new ToolError("UPSTREAM_DOWN", "down");
     });
-    expect(stale).toEqual({ value: "v1", cached: true, stale: true });
+    expect(stale).toEqual({ value: "v1", cached: true, stale: true, retrievedAt: new Date(0) });
   });
 
   it("rethrows when nothing is cached", async () => {
@@ -114,7 +115,7 @@ describe("TieredCache", () => {
     await Promise.resolve();
     rejectRefresh(new ToolError("UPSTREAM_DOWN", "temporary outage"));
     await expect(results).resolves.toEqual(Array.from({ length: 3 }, () => ({
-      value: "last known data", cached: true, stale: true
+      value: "last known data", cached: true, stale: true, retrievedAt: new Date(0)
     })));
     expect(loader).toHaveBeenCalledTimes(1);
   });
@@ -604,7 +605,7 @@ describe("createContext", () => {
     const ctx = createContext({ fetch });
     await ctx.cachedJson("https://x.ie/json", 1000);
     const again = await ctx.cachedJson<{ n: number }>("https://x.ie/json", 1000);
-    expect(again).toEqual({ value: { n: 1 }, cached: true, stale: false });
+    expect(again).toEqual({ value: { n: 1 }, cached: true, stale: false, retrievedAt: expect.any(Date) });
     expect((await ctx.cachedText("https://x.ie/text", 1000)).value).toBe("hello");
     expect(fetch.calls).toHaveLength(2);
   });

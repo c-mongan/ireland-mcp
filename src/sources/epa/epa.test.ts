@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { callTool, fixturePath } from "../../../test/helpers/callTool.js";
 import { fakeFetch } from "../../../test/helpers/fakeFetch.js";
+import { createContext } from "../../gateway/context.js";
 import { epaModule } from "./index.js";
 
 type SearchBody = { data: { total: number; results: Array<{ name: string; type: string; code: string }> } };
@@ -22,5 +23,16 @@ describe("epa", () => {
     expect(result.ok).toBe(true);
     expect(result.body.data).toMatchObject({ code: "IE_SE_16B020080", name: "BLACKWATER (KILMACOW)_010", tier1_risk: "Not at risk" });
     expect(result.body.data.status_cycles.length).toBeGreaterThan(0);
+  });
+
+  it("refuses to cite a waterbody response for a different code", async () => {
+    const wrong = JSON.stringify({ Code: "IE_SE_16B020081", Name: "Other" });
+    const fetch = fakeFetch([{ match: /\/api\/waterbody\//, body: wrong }]);
+    const { ok, body } = await callTool(epaModule, "epa_wfd_waterbody", { code: "IE_SE_16B020080" }, fetch);
+    expect(ok).toBe(false);
+    expect(body.error.code).toBe("NOT_FOUND");
+    await expect(epaModule.fetchById!("wfd:IE_SE_16B020080", createContext({ fetch }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const numeric = fakeFetch([{ match: /\/api\/waterbody\/17$/, body: JSON.stringify({ Code: 16, Name: "Suir" }) }]);
+    await expect(epaModule.fetchById!("wfd:17", createContext({ fetch: numeric }))).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });

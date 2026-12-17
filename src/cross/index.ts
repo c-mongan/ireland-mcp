@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { DEFAULT_LIMIT, envelope, type SourceInfo } from "../gateway/envelope.js";
+import { documentationCitation, evidenceIsStale, evidenceTime, makeCitation, recordedReadTime, mergeCitations, STALE_WARNING, withCitationReads, type Citation } from "../gateway/citations.js";
+import { DEFAULT_LIMIT, envelope, type Envelope, type SourceInfo } from "../gateway/envelope.js";
 import { ToolError, toToolError } from "../gateway/errors.js";
 import { fetchServiceLink, serviceLinksFor } from "../gateway/serviceLinks.js";
 import { reportSearchOutcomes, type SearchOutcome } from "../gateway/telemetry.js";
 import { defineTool, type AnyTool, type SearchHit, type SourceModule, type ToolContext } from "../gateway/module.js";
 import { boundariesAt, geohiveInfo, locatePlace } from "../sources/geohive/index.js";
-import { activeWarnings, forecastAt, metInfo, nearestStation } from "../sources/met-eireann/index.js";
+import { activeWarnings, forecastAt, metInfo, nearestStation, WARNINGS_URL } from "../sources/met-eireann/index.js";
 import { findPlace } from "./places.js";
 import { codesForEd, crosswalkInfo, resolvePlaceTool } from "./resolvePlace.js";
 
@@ -45,6 +46,12 @@ export function interleave<T>(lists: T[][], limit: number): T[] {
 }
 
 const cite = (info: SourceInfo, url: string) => ({ source: info.name, url, licence: info.licence, attribution: info.attribution });
+const dataCitation = (info: SourceInfo, url: string, cached: boolean, stale: boolean, as_of?: string | null) =>
+  makeCitation(info, url, { retrieved_at: evidenceTime(cached)?.toISOString() ?? null, stale, as_of });
+const serviceCitation = (link: { url: string; id: string; publisher: string }) =>
+  makeCitation({ id: "official-service", name: link.publisher, licence: "", attribution: link.publisher, homepage: link.url }, link.url,
+    { record_id: link.id, licence: null, kind: "documentation" });
+const metadataText = (value: unknown) => typeof value === "string" && value ? value : undefined;
 const short = (value: string, max = 120) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
 
 function settledSection<T>(r: PromiseSettledResult<T>): T | { error: { code: string; message: string } } {
@@ -67,7 +74,7 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
     handler: async ({ query }, ctx) => {
       // Do not forward location or product details to unrelated search providers.
       const links = serviceLinksFor(query);
-      if (links.length) return { results: links.map(({ id, task, url }) => ({ id, title: `${task} (link only)`, url })) };
+      if (links.length) return { results: links.map(({ id, task, url }) => ({ id, title: `${task} (link only)`, url })), citations: links.map(serviceCitation) };
       if (!searchable.length) {
         throw new ToolError("NOT_FOUND", "No searchable sources are enabled on this server.", { hint: "Call list_sources to see which sources are available." });
       }
@@ -83,7 +90,21 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
       }
       const lists = settled.map((s) => (s.status === "fulfilled" ? s.value : ([] as SearchHit[])));
       // ChatGPT's search contract is exactly { results }; slow or failed sources are omitted here and reported in telemetry.
-      return { results: interleave(lists, 20) };
+      const hits = interleave(lists, 20);
+      const results = hits.map(({ citation_url: _citationUrl, ...hit }) => hit);
+      // A search hit points to a record; it does not prove that the record was retrieved.
+      const citations = hits.flatMap(hit => {
+        const source = byId.get(hit.id.split(":", 1)[0]!);
+        if (!source) return [];
+        return [hit.citation_url
+          ? makeCitation(source.info, hit.citation_url, { record_id: hit.id, kind: "lookup" })
+          : makeCitation(source.info, hit.url, { record_id: hit.id, kind: "lookup", untrusted_url: true })];
+      });
+      return {
+        results,
+        citations: citations.length ? citations : [documentationCitation(ctx.now())],
+        ...(evidenceIsStale() ? { freshness_warning: STALE_WARNING } : {})
+      };
     }
   });
 
@@ -94,7 +115,10 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
     raw: true,
     inputSchema: { id: z.string().min(3).max(200).describe("Id from search, '<source>:<key>'.") },
     handler: async ({ id }, ctx) => {
-      if (id.startsWith("official-service:")) return fetchServiceLink(id);
+      if (id.startsWith("official-service:")) {
+        const doc = fetchServiceLink(id);
+        return { ...doc, citations: [serviceCitation({ ...doc, publisher: doc.metadata.publisher })] };
+      }
       const at = id.indexOf(":");
       const module = at > 0 ? byId.get(id.slice(0, at)) : undefined;
       if (!module?.fetchById) {
@@ -104,12 +128,29 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
       }
       const key = id.slice(at + 1);
       if (!key.trim()) throw new ToolError("BAD_ARGS", `"${id}" has no key after the source prefix.`, { hint: "Ids look like '<source>:<key>', e.g. 'cso:F1001'." });
-      const doc = await module.fetchById(key, ctx);
+      const { citation: hint = {}, ...doc } = await module.fetchById(key, ctx);
       const metadata = doc.metadata ?? {};
+      const stale = hint.stale === true || metadata.stale === true || evidenceIsStale();
+      // A fetch can read a packaged snapshot rather than the publisher: without a recorded read, the retrieval time is unknown.
+      const retrieved = hint.retrieved_at ?? metadataText(metadata.retrieved_at) ?? metadataText(metadata.source_fetched_at) ?? recordedReadTime()?.toISOString() ?? null;
+      const citation = makeCitation(module.info, doc.url, {
+        kind: "record",
+        publisher: metadataText(metadata.publisher),
+        licence: metadata.licence === null ? null : metadataText(metadata.licence),
+        attribution: metadataText(metadata.attribution),
+        as_of: metadataText(metadata.as_of),
+        ...hint,
+        record_id: hint.record_id ?? doc.id,
+        retrieved_at: retrieved,
+        stale,
+        untrusted_url: hint.canonical_url === undefined
+      });
       // Every fetched document must be citable. A document-level value wins, including an explicit null
       // (e.g. a CKAN dataset with no stated licence), so the source-wide default never overstates it.
       return {
         ...doc,
+        citations: [citation],
+        ...(stale ? { freshness_warning: STALE_WARNING } : {}),
         metadata: { licence: module.info.licence, attribution: module.info.attribution, ...metadata }
       };
     }
@@ -137,23 +178,39 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
       })
   });
 
-  type Section = { data: Record<string, unknown>; url: string; cached?: boolean; stale?: boolean };
+  type Section = Envelope<Record<string, unknown>>;
   const runSourceTool = (source: string, tool: string, args: Record<string, unknown>, ctx: ToolContext): Promise<Section> => {
     const t = byId.get(source)?.tools.find((x) => x.name === tool);
-    return t ? (t.handler(args, ctx) as Promise<Section>) : Promise.reject(new ToolError("NOT_FOUND", `${source} is not enabled.`));
+    return t ? withCitationReads(ctx.now, () => t.handler(args, ctx) as Promise<Section>) : Promise.reject(new ToolError("NOT_FOUND", `${source} is not enabled.`));
   };
   const MONUMENT_RADIUS_M = 500;
   const NEARBY_ITEMS = 5;
 
   async function nearbyData(ctx: ToolContext, lat: number, lon: number, hours: number) {
     const station = nearestStation(lat, lon);
-    const [bounds, forecast] = await Promise.allSettled([boundariesAt(ctx, lat, lon), forecastAt(ctx, lat, lon, hours)]);
+    const [bounds, forecast] = await Promise.allSettled([
+      withCitationReads(ctx.now, async () => {
+        const found = await boundariesAt(ctx, lat, lon);
+        return { ...found, citation: dataCitation(geohiveInfo, geohiveInfo.homepage, found.cached, found.stale) };
+      }),
+      withCitationReads(ctx.now, async () => {
+        const found = await forecastAt(ctx, lat, lon, hours);
+        return { ...found, citation: dataCitation(metInfo, found.url, found.cached, found.stale, found.model_run) };
+      })
+    ]);
     const b = bounds.status === "fulfilled" ? bounds.value.boundaries : undefined;
     const edId = (b?.electoral_division as { ed_id?: string } | null | undefined)?.ed_id;
     const la = (b?.local_authority as { name?: string } | null | undefined)?.name;
+    const codes = codesForEd(edId, la) ?? null;
+    const citations: Citation[] = [
+      ...(bounds.status === "fulfilled" ? [bounds.value.citation] : []),
+      ...(codes ? [makeCitation(crosswalkInfo, crosswalkInfo.homepage, { kind: "dataset", record_id: edId, as_of: codes.as_of })] : []),
+      ...(forecast.status === "fulfilled" ? [forecast.value.citation] : [])
+    ];
     return {
+      citations,
       boundaries: bounds.status === "fulfilled" ? bounds.value.boundaries : settledSection(bounds),
-      codes: codesForEd(edId, la) ?? null,
+      codes,
       nearest_met_station: station,
       forecast: forecast.status === "fulfilled" ? { model_run: forecast.value.model_run, hours: forecast.value.items } : settledSection(forecast),
       stale: [bounds, forecast].some((s) => s.status === "fulfilled" && s.value.stale),
@@ -179,6 +236,7 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
           : settledSection(smr),
       protected_sites: npws.status === "fulfilled" ? { count: npws.value.data.count, items: npws.value.data.sites } : settledSection(npws),
       sources,
+      citations: [smr, npws].flatMap(result => result.status === "fulfilled" ? result.value.citations : []),
       cached: [smr, npws].every((section) => section.status === "fulfilled" && section.value.cached),
       stale: [smr, npws].some((section) => section.status === "fulfilled" && section.value.stale)
     };
@@ -210,6 +268,7 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
           sources: [cite(geohiveInfo, "https://www.geohive.ie/"), ...(d.codes ? [cite(crosswalkInfo, crosswalkInfo.homepage)] : []), cite(metInfo, d.forecastUrl ?? metInfo.homepage), ...layers.sources]
         },
         url: crossInfo.homepage,
+        citations: mergeCitations([...d.citations, ...layers.citations]),
         cached: d.cached && layers.cached,
         stale: d.stale || layers.stale
       });
@@ -257,8 +316,11 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
           : null);
       const cso = byId.get("cso")?.tools.find((t) => t.name === "cso_area_profile");
       const [population, warnings] = await Promise.allSettled([
-        cso && countyName ? cso.handler({ area: countyName }, ctx) : Promise.reject(new ToolError("NOT_FOUND", "County unknown for this point.")),
-        activeWarnings(ctx)
+        cso && countyName ? runSourceTool("cso", cso.name, { area: countyName }, ctx) : Promise.reject(new ToolError("NOT_FOUND", "County unknown for this point.")),
+        withCitationReads(ctx.now, async () => {
+          const found = await activeWarnings(ctx);
+          return { ...found, citation: dataCitation(metInfo, WARNINGS_URL, found.cached, found.stale) };
+        })
       ]);
       const pop = population.status === "fulfilled" ? (population.value as Section) : null;
       return envelope(crossInfo, {
@@ -284,6 +346,7 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
           ]
         },
         url: crossInfo.homepage,
+        citations: mergeCitations([...near.citations, ...(pop?.citations ?? []), ...(warnings.status === "fulfilled" ? [warnings.value.citation] : [])]),
         cached: near.cached && Boolean(pop?.cached) && warnings.status === "fulfilled" && warnings.value.cached,
         stale: near.stale || Boolean(pop?.stale) || (warnings.status === "fulfilled" && warnings.value.stale)
       });

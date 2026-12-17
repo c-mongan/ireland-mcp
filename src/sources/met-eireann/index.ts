@@ -9,6 +9,7 @@ import { metCard } from "./card.js";
 export const metInfo: SourceInfo = {
   id: "met-eireann",
   name: "Met Éireann (Irish national meteorological service)",
+  publisher: "Met Éireann",
   licence: "CC BY 4.0",
   attribution: "Copyright Met Éireann. Source: www.met.ie. Licence: CC BY 4.0. Met Éireann does not accept liability for errors or omissions in the data.",
   homepage: "https://www.met.ie"
@@ -138,7 +139,7 @@ export async function forecastAt(ctx: ToolContext, lat: number, lon: number, hou
     }
   });
   const all = parseForecast(result.value);
-  return { url, ...bound(all, hours), cached: result.cached, stale: result.stale, model_run: attr(result.value, "model", "runended") ?? null };
+  return { url, ...bound(all, hours), retrievedAt: result.retrievedAt, cached: result.cached, stale: result.stale, model_run: attr(result.value, "model", "runended") ?? null };
 }
 
 interface RawObservation {
@@ -227,7 +228,7 @@ export async function observationsAt(ctx: ToolContext, station: Station) {
       pressure_hpa: clean(r.pressure)
     };
   });
-  return { url, observations, cached: result.cached, stale: result.stale };
+  return { url, observations, retrievedAt: result.retrievedAt, cached: result.cached, stale: result.stale };
 }
 
 // The same versioned HTTPS feed used by met.ie/warnings-today.html.
@@ -278,7 +279,7 @@ export async function activeWarnings(ctx: ToolContext) {
     certainty: w.certainty ?? null,
     updated: w.updated ?? null
   })));
-  return { warnings, cached: result.cached, stale: result.stale };
+  return { warnings, retrievedAt: result.retrievedAt, cached: result.cached, stale: result.stale };
 }
 
 const forecastTool = defineTool({
@@ -295,6 +296,8 @@ const forecastTool = defineTool({
     const r = await forecastAt(ctx, lat, lon, hours);
     return envelope(metInfo, {
       data: { lat, lon, model_run: r.model_run, forecast: r.items },
+      citation: { as_of: r.model_run },
+      retrievedAt: r.retrievedAt,
       url: r.url,
       cached: r.cached,
       stale: r.stale,
@@ -325,6 +328,8 @@ const observationsTool = defineTool({
         ...(missing.length ? { note: `The newest observation (${latest!.time}) has missing measurements: ${missing.join(", ")}. Missing values are null; earlier observations are retained.` } : {})
       },
       url: r.url,
+      citation: { kind: "dataset", record_id: found.slug, as_of: latest?.time },
+      retrievedAt: r.retrievedAt,
       cached: r.cached,
       stale: r.stale
     });
@@ -341,6 +346,7 @@ const warningsTool = defineTool({
     return envelope(metInfo, {
       data: { count: r.warnings.length, warnings: r.warnings },
       url: "https://www.met.ie/warnings",
+      retrievedAt: r.retrievedAt,
       cached: r.cached,
       stale: r.stale
     });
