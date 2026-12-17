@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { CacheEntry, PersistentStore } from "../../gateway/cache.js";
 import { createContext } from "../../gateway/context.js";
 import { fakeFetch, type Route } from "../../../test/helpers/fakeFetch.js";
 import { callTool, fixturePath } from "../../../test/helpers/callTool.js";
@@ -43,6 +44,38 @@ describe("CSO module", () => {
     expect(body.truncated).toBe(true);
     expect(body.licence).toBe("CC BY 4.0");
     expect(body.ranked_by_geo_level).toBeUndefined();
+  });
+
+  it("retains a usable population search across a cold start when PxStat is down", async () => {
+    const entries = new Map<string, CacheEntry>();
+    const store: PersistentStore = {
+      async get(key) { return entries.get(key); },
+      async set(key, entry) {
+        if (JSON.stringify(entry.value).length <= 30_000) entries.set(key, entry);
+      }
+    };
+    const tables = Array.from({ length: 100 }, (_, i) => ({
+      MtrCode: "T" + i, MtrTitle: "Population " + i, ThmValue: "Census", CprValue: "CSO",
+      classification: [{ ClsCode: "C123", ClsValue: "County", ClsGeoUrl: "x".repeat(800) }]
+    }));
+    const success = fakeFetch([{ match: /api.jsonrpc/, body: JSON.stringify({ result: tables }) }]);
+    const args = { query: "population", limit: 3 };
+    const first = await callTool(csoModule, "cso_search_tables", args, createContext({ fetch: success, store }));
+    expect(first.body.data[0]).toMatchObject({ code: "T0", subject: "Census", publisher: "CSO", dimensions: ["County"] });
+    const down = fakeFetch([{ match: /api.jsonrpc/, body: '{"error":{"code":-32603}}' }]);
+    const cold = createContext({ fetch: down, store, now: () => new Date(Date.now() + 2 * 86_400_000) });
+    const refresh = await callTool(csoModule, "cso_search_tables", args, cold);
+    expect(refresh.body).toMatchObject({ data: first.body.data, stale: true, cached: true });
+    expect(down.calls).toHaveLength(1);
+  });
+
+  it("rejects malformed search rows before caching and accepts the next valid answer", async () => {
+    let calls = 0;
+    const fetch = fakeFetch([{ match: () => ++calls === 1, body: '{"result":[{"MtrTitle":"No code"}]}' }, ...routes]);
+    const ctx = createContext({ fetch });
+    const read = () => callTool(csoModule, "cso_search_tables", { query: "population", limit: 1 }, ctx);
+    expect((await read()).body.error?.code).toBe("UPSTREAM_DOWN");
+    expect((await read()).body.data[0].code).toBe("MIP20");
   });
 
   it("keeps the upstream order when the query names no geography level", async () => {

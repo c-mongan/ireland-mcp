@@ -94,3 +94,9 @@ Before you deploy a fork:
   `c-mongan/ireland-mcp`. Copy and adapt them, with your own OIDC identity, if you want automated deploys.
 
 Full details, including the GitHub OIDC setup and ZIP deploy, are in [deploy.md](deploy.md).
+
+## Publisher outages
+
+When AzureWebJobsStorage__accountName is configured, the Function uses its existing identity to create a private `failte-snapshots` container on the first successful Fáilte Ireland export. Keep the container private. It stores a filtered export for each dataset. A snapshot is fresh for one day. If the next refresh fails, the service can return a marked stale copy until the snapshot reaches 48 hours. Storage errors leave the in-memory cache available. A new installation still needs one successful fetch.
+
+The CSO search cache stores only the fields needed for display and ranking. Results that exceed the table size limit still use memory only. EirGrid retries an empty chart once before stale fallback. When EPA refuses a request, the error includes a link to the relevant official site. That link supplies no measurement.

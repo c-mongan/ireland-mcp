@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MINUTE } from "../../gateway/context.js";
+import { MINUTE, traced } from "../../gateway/context.js";
 import { envelope, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
 import { defineTool, type SourceModule } from "../../gateway/module.js";
@@ -67,23 +67,23 @@ const statusTool = defineTool({
     region: z.enum(["ALL", "ROI", "NI"]).default("ALL").describe("ALL = whole island, ROI = Republic of Ireland, NI = Northern Ireland.")
   },
   handler: async ({ region }, ctx) => {
-    const fetchChart = (area: Area, date: string) =>
-      ctx.cachedJson<{ Rows?: Row[] }>(chartUrl(region, area, date), 5 * MINUTE, {
-        label: `EirGrid ${area}`,
-        validate: (chart) => {
-          if (!latest(chart?.Rows)) throw new EmptyChartError(area);
-        }
-      });
-    // An empty chart is retried once; if it is still empty it counts as no readings for that day.
     const load = async (area: Area, date: string) => {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          return await fetchChart(area, date);
-        } catch (error) {
-          if (!(error instanceof EmptyChartError)) throw error;
-          if (attempt > 0) return { value: { Rows: [] as Row[] }, cached: false, stale: false };
+      const url = chartUrl(region, area, date);
+      const read = () => ctx.http.json<{ Rows?: Row[] }>(url, { label: `EirGrid ${area}` });
+      const validate = (chart: { Rows?: Row[] }) => {
+        if (!latest(chart?.Rows)) throw new EmptyChartError(area);
+      };
+      try {
+        // Retry inside the shared refresh, before the cache can serve a stale chart.
+        return await traced(url, () => ctx.cache.getOrLoad(`GET ${url} `, 5 * MINUTE, async () => {
+          const chart = await read();
+          if (latest(chart?.Rows)) return chart;
           await new Promise((resolve) => setTimeout(resolve, emptyChartRetry.delayMs));
-        }
+          return read();
+        }, validate));
+      } catch (error) {
+        if (!(error instanceof EmptyChartError)) throw error;
+        return { value: { Rows: [] as Row[] }, cached: false, stale: false };
       }
     };
     const areas = ["demandactual", "windactual", "co2intensity"] as const;

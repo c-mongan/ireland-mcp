@@ -1,6 +1,7 @@
+import { z } from "zod";
 import { ToolError } from "../../gateway/errors.js";
 import type { ToolContext } from "../../gateway/module.js";
-import { DAY } from "../../gateway/context.js";
+import { DAY, traced } from "../../gateway/context.js";
 import { assertJsonStat, type JsonStat } from "./jsonStat.js";
 
 export const CSO_RPC = "https://ws.cso.ie/public/api.jsonrpc";
@@ -27,15 +28,19 @@ export function normaliseTableCode(input: string): string {
   return code;
 }
 
-export interface CsoSearchResult {
-  MtrCode: string;
-  MtrTitle: string;
-  ThmValue?: string;
-  SbjValue?: string;
-  CprValue?: string;
-  RlsLiveDatetimeFrom?: string;
-  classification?: Array<{ ClsCode: string; ClsValue: string }>;
-}
+// Keep only the fields used for display and geography ranking. Full search results
+// include verbose map URLs and periods that exceed the durable cache's 30k limit.
+const searchResults = z.array(z.object({
+  MtrCode: z.string().min(1),
+  MtrTitle: z.string().min(1),
+  SbjValue: z.string().nullish(),
+  ThmValue: z.string().nullish(),
+  CprValue: z.string().nullish(),
+  RlsLiveDatetimeFrom: z.string().nullish(),
+  classification: z.array(z.object({ ClsValue: z.string() })).nullish()
+}));
+
+export type CsoSearchResult = z.infer<typeof searchResults>[number];
 
 interface RpcResponse<T> {
   result?: T;
@@ -46,7 +51,7 @@ const CLIENT_RPC_ERRORS = new Set([-32600, -32601, -32602]);
 
 /** Runs before caching so JSON-RPC errors are never cached. Only request errors blame the caller. */
 function assertRpcOk(response: RpcResponse<unknown>): void {
-  if (response.error) {
+  if (response?.error) {
     if (CLIENT_RPC_ERRORS.has(response.error.code ?? 0)) {
       throw new ToolError("BAD_ARGS", "CSO PxStat rejected the query.", {
         hint: "Check the table code and dimension codes with cso_get_table_metadata."
@@ -54,26 +59,35 @@ function assertRpcOk(response: RpcResponse<unknown>): void {
     }
     throw new ToolError("UPSTREAM_DOWN", "CSO PxStat returned an error.");
   }
-  if (response.result === undefined) throw new ToolError("UPSTREAM_DOWN", "CSO PxStat returned no result.");
+  if (response?.result === undefined) throw new ToolError("UPSTREAM_DOWN", "CSO PxStat returned no result.");
+}
+
+function rpcRequest(method: string, params: unknown) {
+  return {
+    method: "POST" as const,
+    body: JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 }),
+    headers: { "content-type": "application/json" },
+    label: "CSO PxStat"
+  };
 }
 
 async function rpc<T>(ctx: ToolContext, method: string, params: unknown): Promise<{ value: T; cached: boolean; stale: boolean }> {
-  const body = JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 });
   const result = await ctx.cachedJson<RpcResponse<T>>(CSO_RPC, CSO_TTL, {
-    method: "POST",
-    body,
-    headers: { "content-type": "application/json" },
-    label: "CSO PxStat",
+    ...rpcRequest(method, params),
     validate: assertRpcOk
   });
   return { value: result.value.result as T, cached: result.cached, stale: result.stale };
 }
 
 export function searchTables(ctx: ToolContext, query: string) {
-  return rpc<CsoSearchResult[]>(ctx, "PxStat.System.Navigation.Navigation_API.Search", {
-    Search: query,
-    LngIsoCode: "en"
-  });
+  return traced(CSO_RPC, () => ctx.cache.getOrLoad<CsoSearchResult[]>(`cso:search:v1:${query}`, CSO_TTL, async () => {
+    const request = rpcRequest("PxStat.System.Navigation.Navigation_API.Search", { Search: query, LngIsoCode: "en" });
+    const response = await ctx.http.json<RpcResponse<unknown>>(CSO_RPC, request);
+    assertRpcOk(response);
+    const parsed = searchResults.safeParse(response.result);
+    if (!parsed.success) throw new ToolError("UPSTREAM_DOWN", "CSO PxStat returned invalid search results.");
+    return parsed.data.map(({ ThmValue, ...table }) => ({ ...table, SbjValue: table.SbjValue ?? ThmValue }));
+  }, (rows) => searchResults.parse(rows)));
 }
 
 export async function readMetadata(ctx: ToolContext, code: string) {

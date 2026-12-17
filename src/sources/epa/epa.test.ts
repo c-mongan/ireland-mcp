@@ -24,3 +24,18 @@ describe("epa", () => {
     expect(result.body.data.status_cycles.length).toBeGreaterThan(0);
   });
 });
+
+describe("EPA access refusal", () => {
+  it.each([
+    ["epa_wfd_search", { query: "Suir" }, "https://www.catchments.ie/"],
+    ["epa_bathing_locations", { name: "Salthill" }, "https://www.beaches.ie/"],
+    ["epa_bathing_alerts", {}, "https://www.beaches.ie/"],
+    ["epa_bathing_measurements", {}, "https://www.beaches.ie/"]
+  ] as const)("directs %s to the publisher without claiming valid data or retrying", async (name, args, site) => {
+    const fetch = fakeFetch([{ match: /ireland\.ie|data\.epa\.ie/, status: 403, body: "Blocked" }]);
+    const result = await callTool(epaModule, name, args, fetch);
+    expect(result.ok).toBe(false);
+    expect(result.body.error).toMatchObject({ code: "UPSTREAM_DOWN", message: expect.stringContaining("403"), hint: expect.stringContaining(site) });
+    expect(fetch.calls).toHaveLength(1);
+  });
+});

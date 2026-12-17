@@ -173,6 +173,26 @@ describe("EirGrid module", () => {
       expect(second.body.data.note).toBeUndefined();
     });
 
+    it("retries before using an expired chart and caches the recovered reading", async () => {
+      let clock = Date.parse("2026-10-26T13:00:00Z");
+      let demandCalls = 0;
+      const fetch = fakeFetch([
+        { match: (url) => /areas=demandactual/.test(url) && ++demandCalls === 2, file: empty },
+        { match: (url) => /areas=demandactual/.test(url) && demandCalls === 3,
+          body: JSON.stringify({ Rows: [{ EffectiveTime: "26-Oct-2026 13:00:00", Value: 6000 }] }) },
+        ...routes
+      ]);
+      const ctx = createContext({ fetch, now: () => new Date(clock) });
+      const read = () => callTool(mod, "grid_get_status", { region: "ALL" }, ctx);
+      expect((await read()).body.data.demand_mw).toBe(5753);
+      clock += 6 * 60_000;
+      const refreshed = await read();
+      expect(refreshed.body.data.demand_mw).toBe(6000);
+      expect(refreshed.body.stale).not.toBe(true);
+      expect((await read()).body.data.demand_mw).toBe(6000);
+      expect(demandCalls).toBe(3);
+    });
+
     it("serves the earlier copy of a chart, flagged stale, when a refresh comes back empty", async () => {
       let clock = new Date("2026-10-26T13:00:00Z").getTime();
       const now = () => new Date(clock);
@@ -186,6 +206,7 @@ describe("EirGrid module", () => {
       expect(ok).toBe(true);
       expect(body.data.demand_mw).toBe(5753);
       expect(body.stale).toBe(true);
+      expect(fetch.calls.filter((call) => call.url.includes("areas=demandactual"))).toHaveLength(3);
     });
 
     it("explains a series that stays empty on both days instead of silently returning null", async () => {
