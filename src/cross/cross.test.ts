@@ -45,6 +45,27 @@ const fakeModule = (id: string, hits: number, fail = false): SourceModule => ({
 describe("cross-source tools", () => {
   const ctx = createContext({ fetch: fakeFetch([]) });
 
+  it("keeps valid hits when a provider returns a malformed title", async () => {
+    const broken = { ...fakeModule("broken", 1), search: async () => [
+      { id: "broken:1", title: ["Title"] as unknown as string, url: "https://example.org" }
+    ] };
+    const { body } = await call(crossSourceTools([broken, fakeModule("valid", 1)]), "search", { query: "Galway" }, ctx);
+    expect(body.results).toEqual([expect.objectContaining({ id: "valid:Galway-0" })]);
+  });
+
+  it("ranks matching titles before unrelated sources, even beyond the first 20 hits", async () => {
+    const sources = Array.from({ length: 20 }, (_, i) => fakeModule("source" + i, 1));
+    const stats = { ...fakeModule("stats", 1), search: async () => [
+      { id: "stats:1", title: "Galway East", url: "https://example.org/1" },
+      { id: "stats:2", title: "Population of Galway", url: "https://example.org/2" }
+    ] };
+    const { body } = await call(crossSourceTools([...sources, stats]), "search", { query: "Galway population" }, ctx);
+    expect(body.results).toHaveLength(20);
+    expect(body.results.slice(0, 3).map((hit: { id: string }) => hit.id)).toEqual([
+      "stats:2", "stats:1", "source0:Galway population-0"
+    ]);
+  });
+
   it("search interleaves sources, tolerates one failing, and returns the raw ChatGPT shape", async () => {
     const tools = crossSourceTools([fakeModule("a", 3), fakeModule("b", 1), fakeModule("c", 2, true)]);
     const { ok, body } = await call(tools, "search", { query: "x" }, ctx);

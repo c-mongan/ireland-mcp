@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { textWords } from "../gateway/cards.js";
 import { DEFAULT_LIMIT, envelope, type SourceInfo } from "../gateway/envelope.js";
 import { ToolError, toToolError } from "../gateway/errors.js";
 import { fetchServiceLink, serviceLinksFor } from "../gateway/serviceLinks.js";
@@ -83,7 +84,16 @@ export function crossSourceTools(modules: SourceModule[]): AnyTool[] {
       }
       const lists = settled.map((s) => (s.status === "fulfilled" ? s.value : ([] as SearchHit[])));
       // ChatGPT's search contract is exactly { results }; slow or failed sources are omitted here and reported in telemetry.
-      return { results: interleave(lists, 20) };
+      const terms = new Set(textWords(query));
+      const hits = interleave(lists, Infinity).filter((hit) => typeof hit?.title === "string" && hit.title.trim());
+      const ranked = hits.map((hit) => {
+        const words = new Set(textWords(hit.title));
+        const score = [...terms].filter((term) => words.has(term)).length;
+        return { hit, score };
+      });
+      // Stable sort preserves source diversity for equally relevant titles.
+      ranked.sort((a, b) => b.score - a.score);
+      return { results: ranked.slice(0, 20).map(({ hit }) => hit) };
     }
   });
 

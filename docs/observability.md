@@ -40,7 +40,7 @@ All events have `schema_version: 1`, `surface: mcp|web`, and the three privacy p
 | Event | Allowed product properties |
 | --- | --- |
 | `ireland_mcp_tool_completed` | `source`, `operation`, `outcome: ok|error`, `duration_ms`, optional Boolean `cached` and `stale`, optional `error_code`, Boolean `synthetic`, `channel: client|playground` |
-| `ireland_mcp_client_connected` | `client: claude|claude-code|chatgpt|codex|cursor|windsurf|copilot-cli|vscode|gemini|inspector|other|unknown`, `protocol` (date-shaped or `_OTHER`), Boolean `synthetic` |
+| `ireland_mcp_client_connected` | `client: claude|claude-code|chatgpt|codex|cursor|windsurf|copilot-cli|vscode|gemini|inspector|monitor|other|unknown`, `protocol` (date-shaped or `_OTHER`), Boolean `synthetic` |
 | `ireland_page_viewed` | `path: /|_OTHER`, `referrer: direct|internal|google|bing|duckduckgo|github|reddit|x|linkedin|hn|chatgpt|claude|other`, `utm_source` label, `viewport: mobile|tablet|desktop` |
 | `ireland_query_started` | `source`, `operation` |
 | `ireland_query_completed` | `source`, `operation`, `outcome: ok|error`, `duration_ms` |
@@ -56,13 +56,17 @@ Query attempts, technical success, and result actions are candidate measures of 
 
 ## Delivery limits and interpretation
 
+Exclude synthetic handshakes and the `monitor` client label when reviewing possible adoption. The label covers known automated checks such as MCPBeat, Glimind and HostedMCP. It relies on the name supplied at connection time. Older events retain their original labels. Other connections can still be automated.
+
+Count successful operations separately by channel. The server does not link handshakes to later calls. For website traffic, `direct` means the browser supplied no referrer. Use a supported `utm_source` label on links you distribute.
+
 Backend capture stores at most 50 events in memory. The Azure handler awaits a flush before it returns. A flush sends at most two batches, with a 250 ms transport deadline per batch and a 500 ms total budget. Concurrent invocations share an active flush. Capture itself does not wait for the network. Failures, full queues, interrupted workers, and short deadlines can drop events. No retry or durable queue is used. An unavailable analytics endpoint must not fail a source query.
 
 If a flush loses events, it emits at most one local `posthog_delivery` summary. Its fixed numeric fields are `attempted_count`, `http_accepted_count`, `dropped_http_count`, `dropped_network_count`, `dropped_timeout_count`, and `dropped_queue_full_count`. Queue-full counts are capped at 1,000,000 per summary. No event, token, URL, request data, HTTP response body, or exception message enters this summary. It goes through the existing Function log path, not through PostHog, so an ingestion failure remains visible in Azure. Successful HTTP delivery means the endpoint accepted the request; it does not prove that an event became queryable. Successful flushes without loss produce no summary. `IRELAND_MCP_TELEMETRY=off` also suppresses these summaries.
 
 A worker reset or abandoned in-memory queue can still lose events without a diagnostic. Do not treat these counters as a complete delivery guarantee.
 
-All backend events use the fixed identity `ireland-mcp-service-aggregate`. Use **event counts**, error fractions, and latency distributions. Do not interpret this identity as a user count, session count, conversion funnel, or retention measure. Browser identities also reset on reload, and browser metrics include only visitors who opt in. They cannot measure all visits or the full population.
+All backend events use the fixed identity `ireland-mcp-service-aggregate`. Use **event counts**, error fractions, and latency distributions. Do not interpret this identity as a user count, session count, conversion funnel, or retention measure. Browser identities reset on reload. Page views exclude DNT and GPC requests. Other website actions require opt-in. They cannot measure all visits or the full population.
 
 Browser capture allows at most 30 events per minute and two requests at the same time. Each request has a two-second cancellation deadline. There is no background queue or unload delivery. Failed requests are dropped without displaying their exception. Install `copy` means the clipboard accepted the configuration; install `open` means a link was selected. Neither proves installation in an MCP client.
 

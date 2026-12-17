@@ -56,6 +56,7 @@ describe("safe PostHog capture", () => {
   });
 
   it("sends client connections with fixed labels only", async () => {
+    expect(safeConnectProperties({ client: "monitor", protocol: "2025-06-18", synthetic: false }).client).toBe("monitor");
     expect(safeConnectProperties({ client: "private-client-name", protocol: "private", synthetic: "1" as unknown as boolean })).toEqual({ client: "other", protocol: "_OTHER", synthetic: false });
     const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null));
     const capture = createPostHogCapture({ operations, env: configured(), fetch: send, onDelivery: vi.fn() });
