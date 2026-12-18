@@ -95,3 +95,15 @@ it("rejects inherited operation names", () => {
   expect(assessResult(result({ ...envelope, operation: "constructor", data: { garbage: true } }), "cross/constructor").status).toBe("FAIL");
 });
 
+
+it("requires voted expenditure totals to reconcile with the programme groups", () => {
+  const valid = {
+    year: 2026, latest_year: 2026, available_years: [2026], unit: "EUR", basis: "Revised estimate", caveat: "Voted only",
+    gross_eur: 3000, current_eur: 1000, capital_eur: 2000,
+    departments: [{ department: "Transport", gross_eur: 3000, current_eur: 1000, capital_eur: 2000 }]
+  };
+  expect(operationContracts.datagov_voted_expenditure(valid)).toBe(true);
+  expect(operationContracts.datagov_voted_expenditure({ ...valid, unit: "EUR thousand" })).toBe(false);
+  expect(operationContracts.datagov_voted_expenditure({ ...valid, departments: [] })).toBe(false);
+  expect(operationContracts.datagov_voted_expenditure({ ...valid, gross_eur: 5000, capital_eur: 4000 })).toBe(false);
+});
