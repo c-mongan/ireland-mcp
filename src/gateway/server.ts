@@ -26,7 +26,8 @@ import { ALL_TOOLSETS, resolveToolsets } from "./toolsets.js";
 
 export const SERVER_NAME = "ireland-mcp";
 export const SERVER_VERSION = "1.2.0";
-export const HOSTED_URL = "https://mcp.irishopendata.ie";
+export const HOSTED_URL = "https://irishopendata.ie/api/mcp";
+const DIRECT_ORIGIN = "https://mcp.irishopendata.ie";
 export const REPO_URL = "https://github.com/c-mongan/ireland-mcp";
 
 export const INSTRUCTIONS = [
@@ -481,12 +482,13 @@ function registerMetaTools(
         version: SERVER_VERSION,
         licence: "MIT (server code). Data stays under each source's own licence; see sources.",
         repository: REPO_URL,
-        status_url: `${HOSTED_URL}/healthz`,
+        hosted_url: HOSTED_URL,
+        status_url: `${DIRECT_ORIGIN}/healthz`,
         toolsets: {
-          default: "Meta tools only (ireland_catalogue, ireland_describe, ireland_call, ireland_query, ireland_about, search, fetch, nearby, ireland_resolve_place).",
-          http_query: `${HOSTED_URL}/mcp?toolsets=cso,irish-rail`,
-          http_path: `${HOSTED_URL}/mcp/x/{source}`,
-          all: `${HOSTED_URL}/mcp?toolsets=${ALL_TOOLSETS}`,
+          default: "The managed site adds five data.gov.ie tools to the nine core tools. Local stdio defaults to the core tools. Use tools/list to check this connection.",
+          http_query: `${HOSTED_URL}?toolsets=cso,irish-rail`,
+          http_path: `${DIRECT_ORIGIN}/mcp/x/{source}`,
+          all: `${HOSTED_URL}?toolsets=${ALL_TOOLSETS}`,
           stdio: "ireland-mcp --toolsets=cso,irish-rail (or IRELAND_MCP_TOOLSETS)",
           ids: [ALL_TOOLSETS, ...modules.map((m) => m.info.id)]
         },

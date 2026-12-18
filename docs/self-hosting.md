@@ -1,6 +1,6 @@
 # Self-hosting
 
-Most people should use the hosted endpoint, `https://mcp.irishopendata.ie/mcp`. It needs no
+Most people should use the hosted endpoint, `https://irishopendata.ie/api/mcp`. It needs no
 keys, no setup and no account. Run your own copy when you want local-only traffic, your own rate
 limits or operator keys, or a modified source list.
 

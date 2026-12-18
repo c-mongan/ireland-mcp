@@ -6,16 +6,16 @@ This repo is prepared for the official MCP Registry, but do not publish or submi
 
 - Current name: `io.github.c-mongan/ireland-mcp`
 - Current auth method: GitHub OIDC / GitHub namespace
-- Current endpoint: `https://mcp.irishopendata.ie/mcp` (`https://mcp.irishopendata.com/mcp` remains a working alias)
+- Remote in this checkout: `https://irishopendata.ie/api/mcp`. Existing direct server addresses remain available.
 - Registry schema: `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json`
 - Transport: `streamable-http`
-- Package entries: none. The registry manifest is remote-only for now.
+- Package entry: `ireland-mcp` on npm, using local stdio.
 
 The official registry is in preview. Check <https://modelcontextprotocol.io/registry/quickstart>, <https://modelcontextprotocol.io/registry/remote-servers> and <https://modelcontextprotocol.io/registry/github-actions> before a real publish.
 
 ## Publish with `mcp-publisher` and GitHub OIDC
 
-1. Confirm the hosted `/mcp` endpoint is public and passes MCP initialize/tools calls.
+1. Confirm the managed `/api/mcp` endpoint is public and passes MCP initialize and tool calls.
 2. Confirm `server.json` validates against the schema and keeps `name` equal to `package.json#mcpName` while using the GitHub namespace.
 3. Create a release tag such as `v1.0.0`, or run the workflow manually.
 4. In GitHub Actions, grant:
@@ -41,13 +41,13 @@ The official registry is in preview. Check <https://modelcontextprotocol.io/regi
    curl 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.c-mongan/ireland-mcp'
    ```
 
-The optional workflow in `.github/workflows/publish-registry.yml` implements this as `workflow_dispatch` plus `v*` tags. It intentionally does not publish npm; this manifest is remote-only.
+The optional workflow in `.github/workflows/publish-registry.yml` implements this as `workflow_dispatch` plus `v*` tags. It can also publish the npm package. Review both versions before triggering it.
 
 ## Later switch to `ie.irishopendata/ireland`
 
-After the domain is bought and controlled:
+For a future change of namespace:
 
-1. Change MCP endpoint docs and hosted custom domain to `https://mcp.irishopendata.ie/mcp`.
+1. Verify control of the domain. The managed endpoint can keep its current URL.
 2. Change `server.json#name` and `package.json#mcpName` to `ie.irishopendata/ireland`.
 3. Use DNS authentication, because domain-based names require domain auth rather than GitHub auth.
 4. Generate a key and TXT record from the official authentication guide:
@@ -74,7 +74,7 @@ Submit only after the hosted endpoint, README, licence, privacy notes and `serve
 
 | Directory | Steps | URL |
 | --- | --- | --- |
-| Smithery | Open the submission flow, provide the public `/mcp` endpoint or GitHub repo, let Smithery scan/initialize the server, fix any metadata issues, then claim the listing. If adding repo metadata later, add `smithery.yaml` in a separate PR. | <https://smithery.ai/new> or <https://smithery.ai/submit> |
+| Smithery | Open the submission flow, provide the managed `https://irishopendata.ie/api/mcp` endpoint or GitHub repo, let Smithery scan/initialize the server, fix any metadata issues, then claim the listing. If adding repo metadata later, add `smithery.yaml` in a separate PR. | <https://smithery.ai/new> or <https://smithery.ai/submit> |
 | Glama | Ensure repo topics include `mcp`, `model-context-protocol`, `ireland`, `open-data`. Add `glama.json` if required, then use **Add Server** and provide the GitHub URL or endpoint. | <https://glama.ai/mcp/servers> |
 | mcp.so | Use the submit page with type `server`; enter the GitHub repo, endpoint, description, licence and contact email. | <https://mcp.so/submit?type=server> |
 | PulseMCP | Direct submissions may be paused; publish to the official MCP Registry first and check whether PulseMCP has ingested the listing. If submissions reopen, submit the registry or GitHub URL. | <https://www.pulsemcp.com/> |

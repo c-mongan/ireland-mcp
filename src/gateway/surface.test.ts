@@ -58,6 +58,13 @@ describe("default lean surface", () => {
     }
   });
 
+  it("exposes the managed profile as nine core tools plus the five data.gov.ie operations", async () => {
+    const tools = await listTools("data-gov-ie");
+    const portal = ["datagov_get_dataset", "datagov_query_datastore", "datagov_search_datasets",
+      "datagov_voted_expenditure", "datagov_housing_affordability"];
+    expect(tools.map(t => t.name).sort()).toEqual([...META, ...portal].sort());
+  });
+
   it("keeps nearby cheap enough to stay top level (<350 tokens)", async () => {
     const nearby = (await listTools()).find((t) => t.name === "nearby");
     expect(JSON.stringify(nearby).length / 4).toBeLessThan(350);
@@ -373,7 +380,13 @@ describe("meta tools", () => {
     const client = await connectClient(createAppServer(ctx));
     const about = text(await client.callTool({ name: "ireland_about", arguments: {} }));
     expect(about.licence).toContain("MIT");
-    expect(about.status_url).toMatch(/^https:\/\/.*\/healthz$/);
+    expect(about.status_url).toBe("https://mcp.irishopendata.ie/healthz");
+    expect(about.hosted_url).toBe("https://irishopendata.ie/api/mcp");
+    expect(about.toolsets).toMatchObject({
+      http_query: "https://irishopendata.ie/api/mcp?toolsets=cso,irish-rail",
+      all: "https://irishopendata.ie/api/mcp?toolsets=all",
+      http_path: "https://mcp.irishopendata.ie/mcp/x/{source}"
+    });
     expect(JSON.stringify(about.toolsets)).toContain("?toolsets=");
     expect(about.sources.length).toBe(sourceModules.length + 1);
     await client.close();

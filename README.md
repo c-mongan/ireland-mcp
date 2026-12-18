@@ -3,7 +3,7 @@
 [![CI](https://github.com/c-mongan/ireland-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/c-mongan/ireland-mcp/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-34c08a.svg)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6f42c1.svg)](https://modelcontextprotocol.io)
-[![Default tool surface](https://img.shields.io/badge/default%20surface-9%20tools-0a7.svg)](#why-its-lean)
+[![Managed connector](https://img.shields.io/badge/managed%20connector-14%20tools-0a7.svg)](#why-its-lean)
 
 **Ask ChatGPT, Claude or Copilot about Ireland, and get answers that cite official public sources.**
 
@@ -27,20 +27,22 @@ The assistant writes the answer; Ireland MCP supplies the data and its source. C
 
 ## Set it up in 30 seconds
 
-The server address is `https://mcp.irishopendata.ie/mcp`. It needs no sign-in.
+Connect once at `https://irishopendata.ie/api/mcp`. No sign-in is required.
+
+The managed connector covers 39 sources and lists 14 MCP tools by default. It includes the nine core tools and five data.gov.ie tools for dataset search, dataset details, table queries, spending and housing. Use `ireland_call` for operations from other sources.
 
 - **ChatGPT:** Plugins → **+** → **Add custom MCP server** → paste the address → **No authentication**. [Full steps](#connect-your-assistant).
 - **Claude:** Settings → Connectors → **Add custom connector** → paste the address.
 - **GitHub Copilot CLI:**
 
   ```sh
-  copilot mcp add --transport http ireland https://mcp.irishopendata.ie/mcp
+  copilot mcp add --transport http ireland https://irishopendata.ie/api/mcp
   ```
 
 - **VS Code:** add `.vscode/mcp.json`:
 
   ```json
-  { "servers": { "ireland": { "type": "http", "url": "https://mcp.irishopendata.ie/mcp" } } }
+  { "servers": { "ireland": { "type": "http", "url": "https://irishopendata.ie/api/mcp" } } }
   ```
 
 **Check it works.** Ask: *"Using the ireland tools, give me the Census 2022 profile of Ennis, Co Clare, and the Met Éireann forecast for Galway. Cite the sources."* The answer should link `https://data.cso.ie/table/F1015` and the Met Éireann forecast URL.<sup>†</sup>
@@ -86,7 +88,7 @@ Or add it to the main server with `LEGAL_ENABLED=true` (off by default). Read th
 <details>
 <summary><strong>For developers: endpoint details</strong></summary>
 
-Hosted endpoint: `https://mcp.irishopendata.ie/mcp`
+Hosted endpoint: `https://irishopendata.ie/api/mcp`
 Transport: Streamable HTTP. Auth: none. Writes: none.
 Registry: [`io.github.c-mongan/ireland-mcp`](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.c-mongan%2Fireland-mcp/versions/latest) on the official MCP Registry.
 
@@ -96,13 +98,13 @@ Registry: [`io.github.c-mongan/ireland-mcp`](https://registry.modelcontextprotoc
 
 | Client | Current setup |
 | --- | --- |
-| Claude custom connector | Settings → Connectors → **Add custom connector** → URL `https://mcp.irishopendata.ie/mcp` → no auth. |
-| ChatGPT plugin | In ChatGPT on the web, open **Plugins** → **+** → **Add custom MCP server**. Name it **Ireland Open Data**, enter `https://mcp.irishopendata.ie/mcp`, select **No authentication**, review the warning and select **Create as a plugin**. Install it, open a new **Work** chat and select `@Ireland Open Data`. Reuse the installed plugin if it is already present. See the [OpenAI plugin quickstart](https://developers.openai.com/plugins/quickstart) and [tested connection route](docs/playground-auth.md#use-ireland-mcp-in-chatgpt). |
-| VS Code | Install link (paste into a browser or run `open` on it): `vscode:mcp/install?%7B%22name%22%3A%22ireland%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.irishopendata.ie%2Fmcp%22%7D`. Or add `.vscode/mcp.json`: `{ "servers": { "ireland": { "type": "http", "url": "https://mcp.irishopendata.ie/mcp" } } }`. |
-| VS Code Insiders | Install link: `vscode-insiders:mcp/install?%7B%22name%22%3A%22ireland%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.irishopendata.ie%2Fmcp%22%7D`. |
-| Cursor | Deeplink: [`cursor://anysphere.cursor-deeplink/mcp/install?name=ireland&config=...`](cursor://anysphere.cursor-deeplink/mcp/install?name=ireland&config=eyJ0eXBlIjoiaHR0cCIsInVybCI6Imh0dHBzOi8vbWNwLmlyaXNob3BlbmRhdGEuaWUvbWNwIn0=). Decoded config: `{ "type": "http", "url": "https://mcp.irishopendata.ie/mcp" }`. |
-| GitHub Copilot CLI | `copilot mcp add --transport http ireland https://mcp.irishopendata.ie/mcp` or put the JSON below in `~/.copilot/mcp-config.json`. |
-| Claude Code | `claude mcp add --transport http ireland https://mcp.irishopendata.ie/mcp` |
+| Claude custom connector | Settings → Connectors → **Add custom connector** → URL `https://irishopendata.ie/api/mcp` → no auth. |
+| ChatGPT plugin | In ChatGPT on the web, open **Plugins** → **+** → **Add custom MCP server**. Name it **Ireland Open Data**, enter `https://irishopendata.ie/api/mcp`, select **No authentication**, review the warning and select **Create as a plugin**. Install it, open a new **Work** chat and select `@Ireland Open Data`. Reuse the installed plugin if it is already present. See the [OpenAI plugin quickstart](https://developers.openai.com/plugins/quickstart) and [tested connection route](docs/playground-auth.md#use-ireland-mcp-in-chatgpt). |
+| VS Code | Install link (paste into a browser or run `open` on it): `vscode:mcp/install?%7B%22name%22%3A%22ireland%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Firishopendata.ie%2Fapi%2Fmcp%22%7D`. Or add `.vscode/mcp.json`: `{ "servers": { "ireland": { "type": "http", "url": "https://irishopendata.ie/api/mcp" } } }`. |
+| VS Code Insiders | Install link: `vscode-insiders:mcp/install?%7B%22name%22%3A%22ireland%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Firishopendata.ie%2Fapi%2Fmcp%22%7D`. |
+| Cursor | Deeplink: [`cursor://anysphere.cursor-deeplink/mcp/install?name=ireland&config=...`](cursor://anysphere.cursor-deeplink/mcp/install?name=ireland&config=eyJ0eXBlIjoiaHR0cCIsInVybCI6Imh0dHBzOi8vaXJpc2hvcGVuZGF0YS5pZS9hcGkvbWNwIn0=). Decoded config: `{ "type": "http", "url": "https://irishopendata.ie/api/mcp" }`. |
+| GitHub Copilot CLI | `copilot mcp add --transport http ireland https://irishopendata.ie/api/mcp` or put the JSON below in `~/.copilot/mcp-config.json`. |
+| Claude Code | `claude mcp add --transport http ireland https://irishopendata.ie/api/mcp` |
 | Local (stdio, no hosted endpoint) | `npx -y ireland-mcp`. Add typed tools with `--toolsets=cso,irish-rail`. See [self-hosting](docs/self-hosting.md). |
 
 Portable Copilot / MCP JSON:
@@ -112,7 +114,7 @@ Portable Copilot / MCP JSON:
   "mcpServers": {
     "ireland": {
       "type": "http",
-      "url": "https://mcp.irishopendata.ie/mcp",
+      "url": "https://irishopendata.ie/api/mcp",
       "tools": ["*"]
     }
   }
@@ -131,7 +133,7 @@ Run `node scripts/refresh-housing.mjs --check` to verify the snapshot against th
 
 ## Government spending and Cork parking
 
-Use the [data.gov.ie connector](https://irishopendata.ie/api/mcp) for these operations. The existing general endpoint has its own release schedule. Both operations also run in a current checkout through `ireland_call` with source `data-gov-ie`.
+The same connection supports both spending and parking. Both operations also run in a current checkout through `ireland_call` with source `data-gov-ie`.
 
 | Question | Operation | Arguments |
 | --- | --- | --- |
@@ -144,6 +146,8 @@ Spending comes from the Department’s [source file](https://databank.per.gov.ie
 The two parking IDs use Cork City Council’s DataStore directly. Other IDs use their configured portal first. For missing national tables the connector checks the resource metadata and can query Cork City Council or Smart Dublin. No caller can supply a publisher URL. A null count means that availability is unknown. A zero count means the council reported no free spaces. Old counts expire after 15 minutes. Check opening hours separately.
 
 ## What's inside
+
+The table describes this checkout with the standard local settings. The managed site also enables the `data-gov-ie` toolset by default. A direct server or published npm package can run a different release.
 
 <!-- counts:start (generated by `npm run counts`; CI checks it) -->
 | Count | Value | Definition |
@@ -214,13 +218,13 @@ Every source has a [dataset card](docs/dataset-cards.md): topics, geography leve
 | energy | `eirgrid` | [EirGrid Smart Grid Dashboard](https://www.smartgriddashboard.com/) | 1 | Public information; attribution required |
 | economy | `ted` | [EU TED](https://ted.europa.eu/) | 2 | EU reuse policy / CC BY 4.0 |
 
-The civic-source additions and GeoHive layer selection are described in [civic source notes](docs/civic-sources.md). Counts describe the code in this revision, not a deployment receipt. Check the connected server with `ireland_catalogue`; verify a release with `node scripts/live-civic.mjs --url https://mcp.irishopendata.ie/mcp`.
+The civic-source additions and GeoHive layer selection are described in [civic source notes](docs/civic-sources.md). Counts describe the code in this revision, not a deployment receipt. Check the connected server with `ireland_catalogue`; verify a direct Azure Functions release with `node scripts/live-civic.mjs --url https://mcp.irishopendata.ie/mcp`.
 
 </details>
 
 ## Why it's lean
 
-Most data MCPs expose every typed tool up front. Ireland MCP keeps the default `tools/list` to **9 tools, about 3.7k tokens** (`toolsets=all` is 103 tools, about 31k tokens). Run `npm run measure:tools` for the exact size. CI fails if the default list grows past 16,000 characters.
+The local server keeps the default `tools/list` to **9 tools, about 3.7k tokens** (`toolsets=all` is 103 tools, about 31k tokens). Run `npm run measure:tools` for the exact size. CI fails if the default list grows past 16,000 characters.
 
 <p align="center">
   <a href="docs/architecture/ireland-mcp-lean-surface.drawio">
@@ -232,26 +236,27 @@ Need typed tools anyway?
 
 | Surface | Use |
 | --- | --- |
-| Default HTTP | `/mcp` lists only `ireland_catalogue`, `ireland_describe`, `ireland_call`, `ireland_query`, `ireland_about`, `search`, `fetch`, `nearby`, `ireland_resolve_place`. |
-| Source toolsets | `/mcp?toolsets=cso,irish-rail` lists selected typed tools too. |
-| One source path | `/mcp/x/{source}` lists that source's typed tools, for example `/mcp/x/met-eireann`. |
-| Everything | `/mcp?toolsets=all` lists all available tools and is useful for debugging, not routine chat. |
+| Managed site | `https://irishopendata.ie/api/mcp` includes the five data.gov.ie operations as typed tools. Add `?toolsets=cso,irish-rail` for more or `?toolsets=all` for every available tool. |
+| Direct HTTP | Existing connections at `https://mcp.irishopendata.ie/mcp` remain valid. The local and direct `/mcp` profile lists only `ireland_catalogue`, `ireland_describe`, `ireland_call`, `ireland_query`, `ireland_about`, `search`, `fetch`, `nearby`, `ireland_resolve_place`. |
+| Direct source toolsets | `/mcp?toolsets=cso,irish-rail` lists selected typed tools too. |
+| Direct source path | `/mcp/x/{source}` lists that source's typed tools, for example `/mcp/x/met-eireann`. |
+| All direct tools | `/mcp?toolsets=all` lists all available tools and is useful for debugging, not routine chat. |
 | Local stdio | `npx -y ireland-mcp --toolsets=cso` or `--toolsets=all`. |
 
 `max_tokens` defaults to about 2,000 output tokens and can be set from 100 to 8,000. Large results return `truncated`, counts and narrowing hints instead of flooding the context.
 
 ## Hosted or self-hosted
 
-- **Use the hosted endpoint** (`https://mcp.irishopendata.ie/mcp`) unless you have a reason not to. It's free, needs no keys, and the maintainer keeps it running.
+- **Use the hosted endpoint** (`https://irishopendata.ie/api/mcp`) unless you have a reason not to. It's free, needs no keys, and the maintainer keeps it running.
 - **Run it yourself** with `npx -y ireland-mcp` (stdio), `npm run dev:http` (local HTTP), or your own Azure deployment. See [docs/self-hosting.md](docs/self-hosting.md).
 - **Contribute a source** if something Irish and public is missing. See [Contributing](#contributing).
 
 ## Privacy and usage counts
 
 - Read-only, no accounts, and no argument values or IP addresses in logs or telemetry.
-- The hosted service keeps aggregate usage counts in PostHog: which sources and client apps are used, with no identities. The website counts anonymous page views without cookies. [PRIVACY.md](PRIVACY.md) lists every field.
+- The direct Azure Functions deployment keeps aggregate usage counts in PostHog: which sources and client apps are used, with no identities. The website counts anonymous page views without cookies. [PRIVACY.md](PRIVACY.md) lists every field.
 - Self-hosted copies never send usage counts unless you configure PostHog. An Azure deployment from the templates exports traces and metrics to your own Application Insights; set `IRELAND_MCP_OTEL=off` to stop that. Local stdio and HTTP send nothing.
-- `GET /healthz` (add `?deep=1` for per-source checks) and a public [status feed](https://raw.githubusercontent.com/c-mongan/ireland-mcp/status/status/status.json) report service health.
+- The [direct Azure Functions health check](https://mcp.irishopendata.ie/healthz) (add `?deep=1` for per-source checks) and the public [status feed](https://raw.githubusercontent.com/c-mongan/ireland-mcp/status/status/status.json) report direct server health. Check the managed connector independently with `initialize` and `tools/list`.
 
 ## Limits
 
