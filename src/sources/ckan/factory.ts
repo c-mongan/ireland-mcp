@@ -336,7 +336,8 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       offset: z.number().int().min(0).max(1_000_000).default(0),
       limit: z.number().int().min(1).max(MAX_LIMIT).default(50)
     },
-    handler: async ({ resource_id, q, filters, offset, limit }, ctx) => {
+    handler: async ({ resource_id: rawId, q, filters, offset, limit }, ctx) => {
+      const resource_id = info.id === "data-gov-ie" ? rawId.toLowerCase() : rawId;
       const cork = corkResource(info.id, resource_id);
       const params = new URLSearchParams({ resource_id: cork ?? resource_id, limit: String(limit), offset: String(offset) });
       if (q) params.set("q", q);

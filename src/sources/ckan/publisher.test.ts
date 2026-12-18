@@ -54,3 +54,13 @@ describe("national catalogue publisher routing", () => {
     expect((await read(fetch)).body.error.code).toBe("UPSTREAM_DOWN");
   });
 });
+
+it("normalises uppercase UUIDs before the national lookup and publisher check", async () => {
+  const fetch = fakeFetch([missing,
+    { match: metadata, body: body({ id, datastore_active: true, url: "https://data.corkcity.ie/library.csv" }) },
+    { match: /datastore_search/, body: body({ resource_id: id, total: 1, records: [{ branch: "North" }] }) }
+  ]);
+  const result = await callTool(dataGovIeModule, "datagov_query_datastore", { resource_id: id.toUpperCase() }, fetch);
+  expect(result.body.data?.records).toEqual([{ branch: "North" }]);
+  expect(fetch.calls[0]!.url).toContain(id);
+});

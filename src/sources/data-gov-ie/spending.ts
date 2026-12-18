@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { DAY } from "../../gateway/context.js";
+import { DAY, HOUR } from "../../gateway/context.js";
 import { envelope, type SourceInfo } from "../../gateway/envelope.js";
 import { ToolError } from "../../gateway/errors.js";
 import { defineTool } from "../../gateway/module.js";
@@ -37,7 +37,7 @@ const bundled: ReturnType<typeof compileExpenditure> = {
   ...snapshot,
   years: z.record(z.string(), z.array(z.tuple([z.int().nonnegative(), z.int(), z.int()]))).parse(snapshot.years)
 };
-function aggregate(csv: string) {
+function aggregate(csv: string, reviewedCounts: Record<number, number>) {
   const rows = csvRows(csv, info.name, LIMITS);
   const header = rows.shift();
   if (!header || !rows.length || new Set(header).size !== header.length) invalid();
@@ -50,6 +50,8 @@ function aggregate(csv: string) {
     if (row.length !== header.length) invalid();
     const [date, name, category, detail, amount, type] = fields.map((i) => row[i]!.trim());
     if (!date || !/^\d{4}$/.test(date) || Number(date) < 1994 || !name || !amount) invalid();
+    // A publisher may begin a new year with an incomplete set of rows.
+    if (!Object.hasOwn(reviewedCounts, date)) continue;
     counts[Number(date)] = (counts[Number(date)] ?? 0) + 1;
     if (type?.toUpperCase() === "A IN A") continue;
     if (type !== "Program") invalid();
@@ -71,7 +73,7 @@ function aggregate(csv: string) {
   const available = Object.keys(years).map(Number);
   // A cut at a row boundary still parses. Never accept less coverage than the verified release.
   if (available.length < snapshot.available.length || available.some((year, i) => year !== 1994 + i)) invalid();
-  for (const [year, count] of Object.entries(snapshot.row_counts)) {
+  for (const [year, count] of Object.entries(reviewedCounts)) {
     if ((counts[Number(year)] ?? 0) < count) invalid();
   }
   for (const groups of Object.values(years)) {
@@ -82,11 +84,11 @@ function aggregate(csv: string) {
   return { names, years, available, row_counts: counts };
 }
 
-export function compileExpenditure(bytes: Uint8Array, retrievedAt: Date) {
+export function compileExpenditure(bytes: Uint8Array, retrievedAt: Date, reviewedCounts: Record<number, number> = snapshot.row_counts) {
   let csv: string;
   try { csv = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return invalid(); }
   return {
-    ...aggregate(csv), retrieved: retrievedAt.toISOString(), url: CSV,
+    ...aggregate(csv, reviewedCounts), retrieved: retrievedAt.toISOString(), url: CSV,
     export_sha256: createHash("sha256").update(bytes).digest("hex"),
     licence: info.licence, attribution: info.attribution
   };
@@ -99,19 +101,24 @@ function basisFor(year: number) {
   return "Published figure (basis unconfirmed)";
 }
 
+// Do not exhaust the shared circuit breaker when users change year during an outage.
+const retryAt = new WeakMap<object, number>();
+const offline = { cached: true, stale: true, value: bundled };
+
 export const votedExpenditure = defineTool({
   name: "datagov_voted_expenditure",
   title: "Gross voted expenditure by department group",
   description: "Irish gross voted expenditure in EUR by year and department group, split into current and capital. Check the year's basis before comparing actuals and estimates. Excludes non-voted spending.",
   example: { year: 2026 },
-  inputSchema: { year: z.number().int().min(1994).max(2100).optional().describe("Year in the publisher CSV. Defaults to its latest year.") },
+  inputSchema: { year: z.number().int().min(1994).max(2100).optional().describe("Year in the publisher CSV. Defaults to its latest reviewed year.") },
   handler: async ({ year: requested }, ctx) => {
-    const result = await ctx.cache.getOrLoad("datagov:voted-expenditure:v1", DAY, async () => {
+    const result = (retryAt.get(ctx) ?? 0) > ctx.now().getTime() ? offline : await ctx.cache.getOrLoad("datagov:voted-expenditure:v1", DAY, async () => {
       const bytes = await ctx.http.bytes(CSV, { label: info.name, maxBytes: LIMITS.maxBytes, timeoutMs: 15_000 });
       return compileExpenditure(bytes, ctx.now());
     }).catch((error: unknown) => {
       if (!(error instanceof ToolError) || !["network", "timeout"].includes(error.upstreamFailure?.kind ?? "")) throw error;
-      return { cached: true, stale: true, value: bundled };
+      retryAt.set(ctx, ctx.now().getTime() + HOUR);
+      return offline;
     });
     const { names, years, available, retrieved, export_sha256 } = result.value;
     const latest = available.at(-1)!;
@@ -133,7 +140,7 @@ export const votedExpenditure = defineTool({
         basis_url: year < 2016 ? BANK + "Welcome" : "https://www.whereyourmoneygoes.gov.ie/en/about/",
         methodology_url: BANK + "OpenDataNotes", dataset_url: info.homepage,
         gross_eur: current + capital, current_eur: current, capital_eur: capital, departments,
-        caveat: "Gross voted expenditure excludes non-voted spending. Receipts are not deducted. Estimates can change. Department responsibilities vary by year. The CSV can lag the budget."
+        caveat: "Gross voted expenditure excludes non-voted spending. Receipts are not deducted. Estimates can change. Department responsibilities vary by year. Only reviewed years are shown. The CSV can lag the budget."
       }
     });
   }

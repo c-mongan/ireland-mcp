@@ -103,3 +103,24 @@ it("rejects a line-boundary truncation of the publisher accounts export", async 
   const result = await callTool(dataGovIeModule, operation, {}, fakeFetch([route(csv)]));
   expect(result.body.error?.code).toBe("UPSTREAM_DOWN");
 });
+
+it("serves consecutive years without repeatedly contacting an offline publisher", async () => {
+  let clock = Date.parse("2026-12-18T12:00:00Z");
+  let calls = 0;
+  const ctx = createContext({fetch: async () => { calls++; throw Error("offline"); }, now: () => new Date(clock)});
+  const read = (year: number) => callTool(dataGovIeModule, operation, { year }, ctx);
+  expect((await read(2026)).body.stale).toBe(true);
+  const first = calls;
+  expect((await read(2025)).body.data.year).toBe(2025);
+  expect(calls).toBe(first);
+  clock += DAY;
+  await read(2024);
+  expect(calls).toBeGreaterThan(first);
+});
+
+it("does not present two new-year lines as an entire national budget", async () => {
+  const csv = sample + "\n2027,Health,Unit,Current,Pay,10,Program\n2027,Health,Unit,,Capital,1,Program";
+  const answer = await callTool(dataGovIeModule, operation, {}, fakeFetch([route(csv)]));
+  expect(answer.body.data?.latest_year).toBe(2026);
+  expect(answer.body.data?.gross_eur).toBe(1_475_000);
+});
