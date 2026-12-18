@@ -1,0 +1,252 @@
+{
+  "year": 2022,
+  "as_of": "2026-12-16T11:00:00.000Z",
+  "retrieved_at": "2026-12-18T01:29:30.038Z",
+  "sources": [
+    {
+      "table": "GPIIA05",
+      "url": "https://ws.cso.ie/public/api.restful/PxStat.Data.Cube_API.ReadDataset/GPIIA05/JSON-stat/2.0/en",
+      "sha256": "8410af6a21751d4279f507961bb642a7cc10f7a847bfbcfc49a2843bda6206a7",
+      "updated": "2025-04-23T11:00:00.000Z",
+      "publisher": "Central Statistics Office, Ireland",
+      "licence": "CC BY 4.0",
+      "measures": [
+        {
+          "code": "GPIIA05C01",
+          "label": "Median Gross Household Income"
+        },
+        {
+          "code": "GPIIA05C03",
+          "label": "Median Net Household Income"
+        }
+      ],
+      "filters": {
+        "Year": "2022"
+      }
+    },
+    {
+      "table": "HPA02",
+      "url": "https://ws.cso.ie/public/api.restful/PxStat.Data.Cube_API.ReadDataset/HPA02/JSON-stat/2.0/en",
+      "sha256": "78f07bb93319f9b35b2ca175f94eb8adf942e9e87a1a86c318597fb6e70b1aba",
+      "updated": "2026-12-16T11:00:00.000Z",
+      "publisher": "Central Statistics Office, Ireland",
+      "licence": "CC BY 4.0",
+      "measures": [
+        {
+          "code": "HPA02C04",
+          "label": "Median Price"
+        }
+      ],
+      "filters": {
+        "Year": "2022",
+        "Dwelling Status": "All Dwelling Statuses",
+        "Stamp Duty Event": "Executions",
+        "Type of Buyer": "Household Buyer - All",
+        "Type of Sale": "Market"
+      }
+    },
+    {
+      "table": "RIA02",
+      "url": "https://ws.cso.ie/public/api.restful/PxStat.Data.Cube_API.ReadDataset/RIA02/JSON-stat/2.0/en",
+      "sha256": "de538333bb4015056bf260b626718688a299562c8fd8aa13fba897dc3b35066c",
+      "updated": "2026-05-14T11:00:00.000Z",
+      "publisher": "Residential Tenancies Board (RTB)",
+      "licence": "CC BY 4.0",
+      "measures": [
+        {
+          "code": "RIA02",
+          "label": "RTB Average Monthly Rent Report"
+        }
+      ],
+      "filters": {
+        "Year": "2022",
+        "Number of Bedrooms": "All bedrooms",
+        "Property Type": "All property types"
+      }
+    }
+  ],
+  "counties": [
+    {
+      "county": "Carlow",
+      "gross_eur": 53119,
+      "net_eur": 47013,
+      "price_eur": 225000,
+      "rent_eur": 1014.09
+    },
+    {
+      "county": "Cavan",
+      "gross_eur": 52321,
+      "net_eur": 46264,
+      "price_eur": 185000,
+      "rent_eur": 796.36
+    },
+    {
+      "county": "Clare",
+      "gross_eur": 54654,
+      "net_eur": 47581,
+      "price_eur": 235000,
+      "rent_eur": 889.78
+    },
+    {
+      "county": "Cork",
+      "gross_eur": 60671,
+      "net_eur": 51842,
+      "price_eur": 300000,
+      "rent_eur": 1234.59
+    },
+    {
+      "county": "Donegal",
+      "gross_eur": 42497,
+      "net_eur": 39083,
+      "price_eur": 165750,
+      "rent_eur": 700.08
+    },
+    {
+      "county": "Dublin",
+      "gross_eur": 71123,
+      "net_eur": 58992,
+      "price_eur": 430000,
+      "rent_eur": 1856.43
+    },
+    {
+      "county": "Galway",
+      "gross_eur": 59641,
+      "net_eur": 51436,
+      "price_eur": 288000,
+      "rent_eur": 1270.29
+    },
+    {
+      "county": "Kerry",
+      "gross_eur": 48320,
+      "net_eur": 43071,
+      "price_eur": 230000,
+      "rent_eur": 889.89
+    },
+    {
+      "county": "Kildare",
+      "gross_eur": 72997,
+      "net_eur": 60707,
+      "price_eur": 370000,
+      "rent_eur": 1409.42
+    },
+    {
+      "county": "Kilkenny",
+      "gross_eur": 58186,
+      "net_eur": 50636,
+      "price_eur": 243000,
+      "rent_eur": 932.17
+    },
+    {
+      "county": "Laois",
+      "gross_eur": 59521,
+      "net_eur": 51693,
+      "price_eur": 225000,
+      "rent_eur": 948.06
+    },
+    {
+      "county": "Leitrim",
+      "gross_eur": 45267,
+      "net_eur": 40728,
+      "price_eur": 160000,
+      "rent_eur": 711.14
+    },
+    {
+      "county": "Limerick",
+      "gross_eur": 55952,
+      "net_eur": 49119,
+      "price_eur": 240000,
+      "rent_eur": 1185.98
+    },
+    {
+      "county": "Longford",
+      "gross_eur": 47217,
+      "net_eur": 42753,
+      "price_eur": 150000,
+      "rent_eur": 782.71
+    },
+    {
+      "county": "Louth",
+      "gross_eur": 54600,
+      "net_eur": 48250,
+      "price_eur": 255000,
+      "rent_eur": 1164.83
+    },
+    {
+      "county": "Mayo",
+      "gross_eur": 48665,
+      "net_eur": 43477,
+      "price_eur": 185000,
+      "rent_eur": 810.27
+    },
+    {
+      "county": "Meath",
+      "gross_eur": 70657,
+      "net_eur": 59343,
+      "price_eur": 329999,
+      "rent_eur": 1277.03
+    },
+    {
+      "county": "Monaghan",
+      "gross_eur": 50617,
+      "net_eur": 45225,
+      "price_eur": 210000,
+      "rent_eur": 756.17
+    },
+    {
+      "county": "Offaly",
+      "gross_eur": 56048,
+      "net_eur": 49415,
+      "price_eur": 227499,
+      "rent_eur": 920.07
+    },
+    {
+      "county": "Roscommon",
+      "gross_eur": 51009,
+      "net_eur": 45594,
+      "price_eur": 165000,
+      "rent_eur": 797.26
+    },
+    {
+      "county": "Sligo",
+      "gross_eur": 50438,
+      "net_eur": 44887,
+      "price_eur": 195000,
+      "rent_eur": 873.3
+    },
+    {
+      "county": "Tipperary",
+      "gross_eur": 52756,
+      "net_eur": 46862,
+      "price_eur": 190000,
+      "rent_eur": 815.65
+    },
+    {
+      "county": "Waterford",
+      "gross_eur": 51539,
+      "net_eur": 45592,
+      "price_eur": 250000,
+      "rent_eur": 988.15
+    },
+    {
+      "county": "Westmeath",
+      "gross_eur": 57431,
+      "net_eur": 50060,
+      "price_eur": 239000,
+      "rent_eur": 976.61
+    },
+    {
+      "county": "Wexford",
+      "gross_eur": 51437,
+      "net_eur": 45901,
+      "price_eur": 245000,
+      "rent_eur": 893.02
+    },
+    {
+      "county": "Wicklow",
+      "gross_eur": 64077,
+      "net_eur": 54601,
+      "price_eur": 422500,
+      "rent_eur": 1413.17
+    }
+  ]
+}

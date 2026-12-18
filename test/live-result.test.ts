@@ -107,3 +107,12 @@ it("requires voted expenditure totals to reconcile with the programme groups", (
   expect(operationContracts.datagov_voted_expenditure({ ...valid, departments: [] })).toBe(false);
   expect(operationContracts.datagov_voted_expenditure({ ...valid, gross_eur: 5000, capital_eur: 4000 })).toBe(false);
 });
+
+it("rejects duplicated counties, inconsistent ratios and missing values in housing results", () => {
+  const row = { county: "Sligo", gross_eur: 50438, net_eur: 44887, rent_eur: 873.3, price_eur: 195000, price_to_income: 3.87, rent_pct: 20.8 };
+  const check = (counties: unknown[]) => operationContracts.datagov_housing_affordability({ year: 2022, counties });
+  expect(check([row])).toBe(true);
+  expect(check([row, row])).toBe(false);
+  expect(check([{ ...row, rent_pct: 11 }])).toBe(false);
+  expect(check([{ ...row, price_eur: null }])).toBe(false);
+});

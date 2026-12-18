@@ -31,6 +31,7 @@ const CASES = [
   ["geohive", "geohive_locate", { name: "An Daingean" }, (d) => d.places?.some((p) => p.county === "Kerry")],
   ["wikidata", "wikidata_entity", { qid: "Q27" }, (d) => d.qid === "Q27" && d.label],
   ["data-gov-ie", "datagov_search_datasets", { query: "population", limit: 3 }, (d) => d.total > 0],
+  ["data-gov-ie", "datagov_housing_affordability", {}, (d) => d.year === 2022 && d.counties?.length === 26 && d.sources?.length === 3],
   ["data-gov-ie", "datagov_voted_expenditure", { year: 2026 }, (d) => d.year === 2026 && d.unit === "EUR" && d.departments?.length > 0 && d.gross_eur === d.current_eur + d.capital_eur],
   ["data-gov-ie", "datagov_query_datastore", { resource_id: "f4677dac-bb30-412e-95a8-d3c22134e3c0", limit: 30 }, (d) => d.records?.length > 0 && Array.isArray(d.outdated_identifiers) && d.records.every((r) => typeof r.name === "string" && (r.free_spaces === null || (r.free_spaces >= 0 && r.free_spaces <= r.spaces)))],
   ["cro", "cro_search_datasets", { query: "company", limit: 2 }, (d) => d.datasets?.some((x) => x.id === "companies")],
