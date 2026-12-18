@@ -119,6 +119,16 @@ Portable Copilot / MCP JSON:
 }
 ```
 
+## Household income and housing affordability
+
+[Compare the 26 counties](https://irishopendata.ie/#housing) or connect to `https://irishopendata.ie/api/mcp`. Call `datagov_housing_affordability` with `{}` for all counties, `{"county":"Sligo"}` for one or `{"counties":["Sligo","Dublin"]}` for a comparison. The same operation is available through `ireland_call` under `data-gov-ie` in this release.
+
+The comparison uses **2022** throughout. [GPIIA05](https://data.cso.ie/table/GPIIA05) gives median gross and net annual household income. This CSO Frontier Series excludes households with no matched income. [HPA02](https://data.cso.ie/table/HPA02) gives the median market price for household purchases by execution date across all dwelling statuses. [RIA02](https://data.cso.ie/table/RIA02) gives RTB average monthly rent across all bedrooms and property types.
+
+Divide the median sale price by median gross annual income for the price multiple. Divide 12 months of average rent by the same income and multiply by 100 for the rent percentage. The groups of buyers, tenants and households differ. These comparisons cannot show how much a particular household can afford.
+
+Run `node scripts/refresh-housing.mjs --check` to verify the snapshot against the publisher tables. Review data revisions and source hashes before refreshing with `node scripts/refresh-housing.mjs`. Change the reference year only when all three series cover all 26 counties on a consistent basis.
+
 ## Government spending and Cork parking
 
 Use the [data.gov.ie connector](https://irishopendata.ie/api/mcp) for these operations. The existing general endpoint has its own release schedule. Both operations also run in a current checkout through `ireland_call` with source `data-gov-ie`.
@@ -140,9 +150,9 @@ The two parking IDs use Cork City Council’s DataStore directly. Other IDs use 
 | --- | ---: | --- |
 | Data sources | 39 | Upstream public-data sources, one module each. The `cross` combiner is not a source. |
 | Available without an operator key | 37 of 39 | NTA realtime needs an operator key. Logainm needs a Gaois operator account and API key. |
-| Catalogue operations | 95 | 91 source operations plus 4 cross-source ones (`list_sources`, `nearby`, `ireland_snapshot`, `ireland_resolve_place`), all callable through `ireland_call`. |
+| Catalogue operations | 96 | 92 source operations plus 4 cross-source ones (`list_sources`, `nearby`, `ireland_snapshot`, `ireland_resolve_place`), all callable through `ireland_call`. |
 | Default tools | 9 | What `tools/list` returns: 5 meta tools plus `search`, `fetch`, `nearby` and `ireland_resolve_place`. |
-| Tools with `?toolsets=all` | 102 | Every operation as a typed tool, plus the 5 meta tools, `search` and `fetch`. |
+| Tools with `?toolsets=all` | 103 | Every operation as a typed tool, plus the 5 meta tools, `search` and `fetch`. |
 | Prompts | 3 | `area_profile`, `commute_check`, `compare_counties`. |
 | Dataset cards | 39 of 39 | Sources with a card (topics, geography levels, time coverage, join keys) that `ireland_catalogue` filters on. See [dataset cards](docs/dataset-cards.md). |
 <!-- counts:end -->
@@ -210,7 +220,7 @@ The civic-source additions and GeoHive layer selection are described in [civic s
 
 ## Why it's lean
 
-Most data MCPs expose every typed tool up front. Ireland MCP keeps the default `tools/list` to **9 tools, about 3.7k tokens** (`toolsets=all` is 102 tools, about 30k tokens). Run `npm run measure:tools` for the exact size. CI fails if the default list grows past 16,000 characters.
+Most data MCPs expose every typed tool up front. Ireland MCP keeps the default `tools/list` to **9 tools, about 3.7k tokens** (`toolsets=all` is 103 tools, about 31k tokens). Run `npm run measure:tools` for the exact size. CI fails if the default list grows past 16,000 characters.
 
 <p align="center">
   <a href="docs/architecture/ireland-mcp-lean-surface.drawio">

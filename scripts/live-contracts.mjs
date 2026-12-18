@@ -66,6 +66,12 @@ export const operationContracts = {
   ecb_exchange_rate: shape({ currency: text, observations: records }),
   pobal_deprivation_search: shape({ total: number, areas: records }),
   datagov_search_datasets: searchDatasets,
+  datagov_housing_affordability: (d) => object(d) && d.year === 2022 && records(d.counties)
+    && d.counties.length > 0 && d.counties.length <= 26
+    && new Set(d.counties.map(r => r.county)).size === d.counties.length
+    && d.counties.every(r => text(r.county) && [r.gross_eur,r.net_eur,r.price_eur,r.rent_eur].every(positive)
+      && r.price_to_income === Math.round(r.price_eur * 100 / r.gross_eur) / 100
+      && r.rent_pct === Math.round(r.rent_eur * 12000 / r.gross_eur) / 10),
   datagov_voted_expenditure: votedExpenditure,
   datagov_get_dataset: dataset,
   datagov_query_datastore: datastore,
