@@ -13,6 +13,11 @@ const noFetch = (() => Promise.reject(new Error("no network in tests"))) as type
 describe("published counts (single source of truth: src/counts.ts)", () => {
   it("match what a real client sees", async () => {
     const def = await connectClient(createAppServer(createContext({ fetch: noFetch })));
+    const managed = await connectClient(createAppServer(createContext({ fetch: noFetch }), undefined, "data-gov-ie"));
+    const managedCount = (await managed.listTools()).tools.length;
+    expect(read("README.md")).toContain(`The managed connector covers ${counts.sources} sources and lists ${managedCount} MCP tools by default.`);
+    expect(read("docs/plugins.md")).toContain(`The managed endpoint lists ${managedCount} tools by default`);
+    await managed.close();
     const all = await connectClient(createAppServer(createContext({ fetch: noFetch }), undefined, "all"));
     expect((await def.listTools()).tools).toHaveLength(counts.default_tools);
     expect((await all.listTools()).tools).toHaveLength(counts.all_tools);

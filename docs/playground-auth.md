@@ -7,7 +7,7 @@ The [website playground](https://irishopendata.ie/#playground) sends read-only M
 Use the [OpenAI plugin quickstart](https://developers.openai.com/plugins/quickstart), checked on 10 October 2026:
 
 1. Open **Plugins** in ChatGPT on the web. If **Ireland Open Data** is already installed, use that plugin.
-2. If it is absent, select **+** → **Add custom MCP server**. Name it **Ireland Open Data**, enter `https://mcp.irishopendata.ie/mcp` as the Server URL and select **No authentication**. Review the warning, select **I understand and want to continue**, then **Create as a plugin**.
+2. If it is absent, select **+** → **Add custom MCP server**. Name it **Ireland Open Data**, enter `https://irishopendata.ie/api/mcp` as the Server URL and select **No authentication**. Review the warning, select **I understand and want to continue**, then **Create as a plugin**.
 3. Install the resulting plugin from your personal plugins. Switch the ChatGPT homepage to **Work**, start a new chat, type `@` and select **Ireland Open Data**. See the [OpenAI plugin quickstart](https://developers.openai.com/plugins/quickstart).
 
 Workspace permissions and security restrictions can limit custom MCP access. Ireland MCP uses public Streamable HTTP and requires no client key or OAuth setup. ChatGPT calls it through the user's ChatGPT session; the website playground cannot assume access to that session.

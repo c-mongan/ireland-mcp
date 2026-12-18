@@ -6,15 +6,15 @@ This repository is both a **plugin** and a **plugin marketplace**. Installing it
 - a pack of **Agent Skills** in [`skills/`](../skills) that tell the agent how to answer common Irish
   public-data questions with citations.
 
-## Server URL (one place to change)
+## Managed server URL
 
 ```
-IRELAND_MCP_URL = https://mcp.irishopendata.ie/mcp
+IRELAND_MCP_URL = https://irishopendata.ie/api/mcp
 ```
 
-`https://mcp.irishopendata.com/mcp` remains a working alias. If the URL changes, replace it
-above in **two files only**: [`.mcp.json`](../.mcp.json) (Claude Code) and [`mcp.json`](../mcp.json)
-(Agent Plugins: Copilot CLI, VS Code). `test/skills.test.ts` checks that both files agree.
+Use one connection for all 39 sources. The managed endpoint lists 14 tools by default, including five data.gov.ie operations. Append `?toolsets=cso,irish-rail` to add typed tools.
+
+[Claude Code](../.mcp.json), [Agent Plugins](../mcp.json) and the [registry manifest](../server.json) share this address. Existing `https://mcp.irishopendata.ie/mcp` and `https://mcp.irishopendata.com/mcp` connections still use the direct server and its own release schedule.
 
 ## Skills
 

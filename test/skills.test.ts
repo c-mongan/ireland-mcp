@@ -294,7 +294,7 @@ describe("skills pack", () => {
 
 describe("plugin manifests", () => {
   const readJson = (rel: string): Record<string, unknown> => JSON.parse(readFileSync(join(root, rel), "utf8")) as Record<string, unknown>;
-  const liveUrl = /^https:\/\/[a-z0-9.-]+\/mcp$/;
+  const liveUrl = "https://irishopendata.ie/api/mcp";
 
   it("Claude Code plugin manifest is valid", () => {
     const plugin = readJson(".claude-plugin/plugin.json");
@@ -331,10 +331,20 @@ describe("plugin manifests", () => {
   it("MCP configs point at the live server", () => {
     const claude = readJson(".mcp.json") as { mcpServers: Record<string, { type: string; url: string }> };
     expect(claude.mcpServers.ireland?.type).toBe("http");
-    expect(claude.mcpServers.ireland?.url).toMatch(liveUrl);
+    expect(claude.mcpServers.ireland?.url).toBe(liveUrl);
     const spec = readJson("mcp.json") as { mcpServers: Record<string, { type: string; url: string }> };
     expect(spec.mcpServers.ireland?.type).toBe("streamable-http");
     expect(spec.mcpServers.ireland?.url).toBe(claude.mcpServers.ireland?.url);
+  });
+
+  it("keeps registry and encoded editor installs on the managed endpoint", () => {
+    expect(readJson("server.json").remotes).toEqual([{ type: "streamable-http", url: liveUrl }]);
+    const readme = readFileSync(join(root, "README.md"), "utf8");
+    const editorLinks = [...readme.matchAll(/vscode(?:-insiders)?:mcp\/install\?([^`]+)/g)];
+    expect(editorLinks).toHaveLength(2);
+    for (const [, config] of editorLinks) expect(JSON.parse(decodeURIComponent(config!)).url).toBe(liveUrl);
+    const cursor = readme.match(/config=([A-Za-z0-9+/]+=*)\)/);
+    expect(JSON.parse(Buffer.from(cursor![1]!, "base64").toString("utf8")).url).toBe(liveUrl);
   });
 
   it("plugin versions agree across manifests", () => {
