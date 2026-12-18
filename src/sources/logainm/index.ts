@@ -18,7 +18,7 @@ const timestamp = z.string().refine(value => /^\d{4}-\d{2}-\d{2}T/.test(value) &
 const nullableText = z.string().nullable().optional();
 const category = z.object({ ID: z.string(), NameEN: nullableText, NameGA: nullableText });
 const placeSchema = z.object({
-  ID: id, Permalink: z.string().url(), DateCreated: timestamp, DateModified: timestamp.nullable().optional(),
+  ID: id, Permalink: z.string().url(), DateCreated: timestamp.optional(), DateModified: timestamp.nullable().optional(),
   ReplacementID: id.nullable().optional(),
   Placenames: z.array(z.object({ ID: id, Language: nullableText, Wording: z.string().trim().min(1), Main: z.boolean() })).min(1),
   IncludedIn: z.array(z.object({ ID: id, NameEN: nullableText, NameGA: nullableText, Category: category.nullable().optional() })).optional(),
@@ -44,7 +44,7 @@ function dictionaryKeys(value: unknown): unknown {
 }
 const normalisePlace = (p: z.infer<typeof placeSchema>) => ({
   id: p.ID, url: p.Permalink, replacement_id: p.ReplacementID ?? null,
-  created_at: p.DateCreated, modified_at: p.DateModified ?? null,
+  created_at: p.DateCreated ?? null, modified_at: p.DateModified ?? null,
   names: p.Placenames.map(n => ({ id: n.ID, language: n.Language ?? null, wording: n.Wording, main: n.Main })),
   included_in: (p.IncludedIn ?? []).map(u => ({ id: u.ID, name_en: u.NameEN ?? null, name_ga: u.NameGA ?? null, category_id: u.Category?.ID ?? null })),
   geography: p.Geography ? { accurate: p.Geography.Accurate, coordinates: p.Geography.Coordinates.map(c => ({ latitude: c.Latitude, longitude: c.Longitude })) } : null

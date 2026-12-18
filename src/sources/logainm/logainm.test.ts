@@ -17,6 +17,14 @@ const page = { TotalCount: 2, TotalPages: 2, CurrentPage: 1, CountPerPage: 1, Re
 const env = { LOGAINM_API_KEY: "synthetic-secret" };
 
 describe("Logainm search", () => {
+  it("keeps a place without a creation date and reports the date as unknown", async () => {
+    const fetch = fakeFetch([{ match: /www\.logainm\.ie/, body: JSON.stringify({
+      ...page, Results: [{ ...place, DateCreated: undefined }]
+    }) }]);
+    const { ok, body } = await callTool(mod, "logainm_search_places", { query: "Sligeach", limit: 1 }, fetch, env);
+    expect(ok).toBe(true);
+    expect(body.data).toMatchObject({ places: [{ id: 101, created_at: null }] });
+  });
   it("requires operator configuration without calling upstream", async () => {
     const fetch = fakeFetch([]);
     const { ok, body } = await callTool(mod, "logainm_search_places", { query: "Dublin" }, fetch, {});
