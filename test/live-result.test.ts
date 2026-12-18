@@ -10,6 +10,16 @@ const result = (body: unknown, isError = false) => ({ content: [{ type: "text", 
 const envelope = { operation: "met_get_warnings", data: { count: 0, warnings: [] }, source: "Met Éireann", url: "https://www.met.ie/", licence: "CC BY 4.0", attribution: "Met Éireann", retrieved_at: "2026-10-07T08:00:00Z", cached: false, truncated: false };
 
 describe("live result acceptance", () => {
+  it("accepts an unknown Logainm creation date but rejects missing and invalid fields", () => {
+    const place = { id: 101, url: "https://www.logainm.ie/101", names: [{ wording: "Sligeach" }] };
+    const check = (created_at: unknown) => assessResult(result({
+      ...envelope, operation: "logainm_search_places", data: { total: 1, page: 1, places: [{ ...place, created_at }] }
+    }), "logainm/logainm_search_places").status;
+    expect(check(null)).toBe("PASS");
+    expect(check("2020-01-01T00:00:00Z")).toBe("PASS");
+    expect(check(undefined)).toBe("FAIL");
+    expect(check("invalid")).toBe("FAIL");
+  });
   it("does not count an incomplete empty GSI response as healthy coverage", () => {
     const body = { ...envelope, operation: "groundwater_vulnerability_at", truncated: true, data: { status: "incomplete", areas: [], map_scale: "1:40000", limitation: "Screening only" } };
     expect(assessResult(result(body), "gsi/groundwater_vulnerability_at").status).toBe("DEGRADED");
