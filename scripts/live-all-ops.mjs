@@ -41,6 +41,7 @@ const SAMPLE_ARGS = {
   "kohesio/ kohesio_get_project": { id: "Q232198" },
   "geohive/ geohive_boundaries_at_point": { lat: 53.3498, lon: -6.2603 },
   "geohive/ geohive_list_layers": { query: "county", limit: 5 },
+  "data-gov-ie/ datagov_voted_expenditure": { year: 2026 },
   "data-gov-ie/ datagov_search_datasets": { query: "population", limit: 3 },
   "data-gov-ie/ datagov_get_dataset": { id: "moby-bikes" },
   "smart-dublin/ smartdublin_search_datasets": { query: "bike", limit: 3 },

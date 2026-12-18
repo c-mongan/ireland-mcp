@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { corkResource, parkingPage } from "./cork.js";
 import { HOUR } from "../../gateway/context.js";
 import { bound, envelope, MAX_LIMIT, type SourceInfo } from "../../gateway/envelope.js";
 import { NO_STORE } from "../../gateway/cache.js";
@@ -56,6 +57,7 @@ interface CkanResource {
 }
 
 interface DatastoreResult {
+  resource_id?: string;
   total?: number;
   total_was_estimated?: boolean;
   fields?: Array<{ id: string; type: string }>;
@@ -201,6 +203,33 @@ function clip(text: string | null | undefined, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+// Only the two known catalogue publishers can supply rows. The metadata URL is
+// used solely to select a constant site, never as the request target.
+function trustedPublisher(id: string, body: CkanEnvelope<CkanResource>): SourceInfo | undefined {
+  const row = unwrap(body, "data.gov.ie");
+  if (row.id !== id || flag(row.datastore_active) !== true || typeof row.url !== "string" || !URL.canParse(row.url)) return undefined;
+  const url = new URL(row.url);
+  if (url.protocol !== "https:" || url.username || url.password) return undefined;
+  const licence = "Per dataset. Check the publisher's licence on data.gov.ie.";
+  if (url.origin === "https://data.corkcity.ie") return {
+    id: "data-gov-ie", name: "Cork City Council", homepage: "https://data.corkcity.ie", licence,
+    attribution: "Data from Cork City Council via data.gov.ie."
+  };
+  if (url.origin === "https://data.smartdublin.ie") return {
+    id: "data-gov-ie", name: "Smart Dublin", homepage: "https://data.smartdublin.ie", licence,
+    attribution: "Data from Smart Dublin and the Dublin local authorities via data.gov.ie."
+  };
+  return undefined;
+}
+
+async function publisherFor(ctx: ToolContext, id: string): Promise<SourceInfo | undefined> {
+  const { value, stale } = await ctx.cachedJson<CkanEnvelope<CkanResource>>(
+    `https://data.gov.ie/api/3/action/resource_show?id=${id}`, HOUR,
+    { label: "data.gov.ie", retries: 0, validate: body => trustedPublisher(id, body) ? undefined : NO_STORE }
+  );
+  return stale ? undefined : trustedPublisher(id, value);
+}
+
 export function createCkanModule(config: CkanConfig): SourceModule {
   const { info, prefix, portal, site } = config;
   const api = `${site}/api/3/action`;
@@ -307,22 +336,39 @@ export function createCkanModule(config: CkanConfig): SourceModule {
       offset: z.number().int().min(0).max(1_000_000).default(0),
       limit: z.number().int().min(1).max(MAX_LIMIT).default(50)
     },
-    handler: async ({ resource_id, q, filters, offset, limit }, ctx) => {
-      const params = new URLSearchParams({ resource_id, limit: String(limit), offset: String(offset) });
+    handler: async ({ resource_id: rawId, q, filters, offset, limit }, ctx) => {
+      const resource_id = info.id === "data-gov-ie" ? rawId.toLowerCase() : rawId;
+      const cork = corkResource(info.id, resource_id);
+      const params = new URLSearchParams({ resource_id: cork ?? resource_id, limit: String(limit), offset: String(offset) });
       if (q) params.set("q", q);
       if (filters && Object.keys(filters).length) params.set("filters", JSON.stringify(filters));
-      const url = `${api}/datastore_search?${params.toString()}`;
-      const result = await ctx.cachedJson<CkanEnvelope<DatastoreResult>>(url, ttl, {
-        label: portal,
-        // An empty page under an estimated total is returned but never cached.
-        validate: (body) => {
-          const page = unwrapDatastore(body, portal, offset);
-          return page.total_was_estimated && page.records.length === 0 ? NO_STORE : undefined;
-        }
+      if (cork) {
+        return parkingPage<CkanEnvelope<DatastoreResult>>(ctx, cork, params, offset, limit,
+          (body) => unwrapDatastore(body, "Cork City Council", offset));
+      }
+      async function readPage(source: SourceInfo, external: boolean) {
+        const label = external ? source.name : portal;
+        const endpoint = external ? `${source.homepage}/api/3/action` : api;
+        const url = `${endpoint}/datastore_search?${params}`;
+        const result = await ctx.cachedJson<CkanEnvelope<DatastoreResult>>(url, ttl, {
+          label,
+          ...(external ? { retries: 0 } : {}),
+          validate: (body) => {
+            const page = unwrapDatastore(body, label, offset);
+            if (external && page.resource_id !== resource_id) malformedDatastore(label);
+            return page.total_was_estimated && page.records.length === 0 ? NO_STORE : undefined;
+          }
+        });
+        return { source, url, result, value: unwrapDatastore(result.value, label, offset) };
+      }
+      const { source, url, result, value } = await readPage(info, false).catch(async (error: unknown) => {
+        if (info.id !== "data-gov-ie" || !(error instanceof ToolError) || error.code !== "NOT_FOUND") throw error;
+        const publisher = await publisherFor(ctx, resource_id).catch(() => undefined);
+        if (!publisher) throw error;
+        return readPage(publisher, true);
       });
-      const value = unwrapDatastore(result.value, portal, offset);
       const records = value.records;
-      return envelope(info, {
+      return envelope(source, {
         data: {
           total: value.total ?? null,
           ...(value.total_was_estimated === true ? { total_is_estimate: true } : {}),

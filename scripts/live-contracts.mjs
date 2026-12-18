@@ -32,6 +32,15 @@ const legalDocument = (data) => legalEvidence(data) && text(data.text);
 const legalCoverage = shape({ document_count: (value) => Number.isInteger(value) && value >= 0, sources: object, note: text });
 const legalSearch = (data) => shape({ hits: records, coverage: legalCoverage })(data) && data.hits.every(legalEvidence);
 
+const spendingTotals = (row) => shape({ gross_eur: Number.isSafeInteger, current_eur: Number.isSafeInteger, capital_eur: Number.isSafeInteger })(row)
+  && row.current_eur + row.capital_eur === row.gross_eur;
+const votedExpenditure = (data) => spendingTotals(data) && data.unit === "EUR"
+  && text(data.basis) && text(data.caveat) && Number.isInteger(data.year)
+  && Array.isArray(data.available_years) && data.available_years.includes(data.year) && data.latest_year === data.available_years.at(-1)
+  && records(data.departments) && data.departments.length > 0
+  && data.departments.every((row) => spendingTotals(row) && text(row.department))
+  && ["current_eur", "capital_eur"].every((key) => data[key] === data.departments.reduce((sum, row) => sum + row[key], 0));
+
 export const operationContracts = {
   logainm_search_places: (data) => shape({ total: number, page: positive, places: records })(data)
     && data.places.every(shape({ id: positive, url: text, names: records, created_at: text })) && data.total >= data.places.length,
@@ -57,6 +66,7 @@ export const operationContracts = {
   ecb_exchange_rate: shape({ currency: text, observations: records }),
   pobal_deprivation_search: shape({ total: number, areas: records }),
   datagov_search_datasets: searchDatasets,
+  datagov_voted_expenditure: votedExpenditure,
   datagov_get_dataset: dataset,
   datagov_query_datastore: datastore,
   smartdublin_search_datasets: searchDatasets,

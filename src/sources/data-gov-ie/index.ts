@@ -1,7 +1,8 @@
 import { createCkanModule } from "../ckan/factory.js";
 import { dataGovIeCard } from "./card.js";
+import { votedExpenditure } from "./spending.js";
 
-export const dataGovIeModule = createCkanModule({
+const catalogue = createCkanModule({
   info: {
     id: "data-gov-ie",
     name: "data.gov.ie (Ireland's open data portal)",
@@ -12,7 +13,9 @@ export const dataGovIeModule = createCkanModule({
   prefix: "datagov",
   portal: "data.gov.ie",
   site: "https://data.gov.ie",
-  summary: "National open-data catalogue: find datasets from any public body and read their resources.",
+  summary: "National open-data catalogue: find datasets from any public body and read their resources. Compare gross voted expenditure by year and department group.",
   domain: "stats", card: dataGovIeCard,
   coverage: "Metadata for every dataset in the national open-data portal, plus DataStore rows where the publisher loaded them."
 });
+
+export const dataGovIeModule = { ...catalogue, tools: [...catalogue.tools, votedExpenditure] };

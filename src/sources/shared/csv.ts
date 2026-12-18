@@ -4,9 +4,9 @@ export const MAX_CSV_BYTES = 5 * 1024 * 1024;
 export const MAX_CSV_ROWS = 10_000;
 
 /** Strict CSV scanner: quoted commas, escaped quotes, embedded newlines, BOM and CRLF. */
-export function csvRows(input: string, label = "CSV export"): string[][] {
+export function csvRows(input: string, label = "CSV export", limits = { maxBytes: MAX_CSV_BYTES, maxRows: MAX_CSV_ROWS }): string[][] {
   const invalid = (message: string): never => { throw new ToolError("UPSTREAM_DOWN", `Invalid ${label}: ${message}`, { retryable: false }); };
-  if (Buffer.byteLength(input) > MAX_CSV_BYTES) invalid("byte bound exceeded.");
+  if (Buffer.byteLength(input) > limits.maxBytes) invalid("byte bound exceeded.");
   const text = input.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
   let row: string[] = [], field = "", quoted = false, closed = false;
@@ -15,7 +15,7 @@ export function csvRows(input: string, label = "CSV export"): string[][] {
     pushField();
     if (row.some((v) => v !== "")) rows.push(row);
     row = [];
-    if (rows.length > MAX_CSV_ROWS + 1) invalid("row bound exceeded.");
+    if (rows.length > limits.maxRows + 1) invalid("row bound exceeded.");
   };
   for (let i = 0; i < text.length; i += 1) {
     const c = text[i]!;

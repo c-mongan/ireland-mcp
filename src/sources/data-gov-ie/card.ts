@@ -9,6 +9,6 @@ export const dataGovIeCard: SourceCard = {
   join_keys: ["dataset_id", "county_name", "local_authority_name"],
   freshness: "CKAN metadata as published; each dataset has its own modified date.",
   auth: { required: false },
-  examples: ["Which public bodies publish bathing water or air quality data?", "Read the rows of a datastore resource"],
+  examples: ["Which public bodies publish bathing water or air quality data?", "Compare current and capital voted expenditure by department in 2026", "Check parking in Cork City using resource f4677dac-bb30-412e-95a8-d3c22134e3c0"],
   unknowns: { time: "Coverage varies by dataset and publisher." }
 };
