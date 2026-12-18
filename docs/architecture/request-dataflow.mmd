@@ -1,0 +1,18 @@
+%% Ireland MCP: one tools/call from an assistant to a cited answer.
+%% Source: src/functions/mcp.ts, src/gateway/{httpHandler,server,context,cache,http,upstreamBudget,envelope}.ts
+flowchart TD
+  A["Assistant sends tools/call<br/>e.g. ireland_call cso cso_get_data"] --> B["Function guard<br/>origin allowlist, 256 KB body cap"]
+  B --> C["handleMcpHttp<br/>rate limit per instance, stateless transport"]
+  C --> D["buildServer per request<br/>9 default tools, typed tools via toolsets"]
+  D --> E["runTool<br/>zod validation, else BAD_ARGS"]
+  E --> F["Source handler<br/>builds a fixed official URL"]
+  F --> G{"TieredCache<br/>memory LRU, then mcpcache table"}
+  G -- fresh hit --> K
+  G -- miss or expired --> H["HttpClient + upstream budget<br/>timeout, 5 MiB cap, breaker, 1 retry"]
+  H --> I["Official API"]
+  I -- valid response --> J["Store unless validate says no-store"] --> K
+  I -- failure --> L{"Expired entry?"}
+  L -- yes --> M["Serve with stale: true"] --> K
+  L -- no --> N["ToolError UPSTREAM_DOWN<br/>isError with hint"]
+  K["envelope(): source, url, licence,<br/>attribution, retrieved_at"] --> O["applyBudget<br/>max_tokens, default 2000"]
+  O --> P["Cited result to assistant<br/>text + structuredContent"]

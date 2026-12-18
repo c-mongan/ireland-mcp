@@ -32,6 +32,33 @@ them by hand; they are not part of PR CI (the nightly live-smoke workflow runs
 - `skills/`: packaged user-facing skills; `infra/`: Azure infrastructure as code
 - `docs/`: deployment, operations and evidence notes
 
+## Where to look
+
+Start with [docs/architecture/README.md](docs/architecture/README.md) for the
+component map, request data flow, diagrams and known gaps.
+
+| Task | Start here |
+| --- | --- |
+| HTTP entry, origin and body limits | `src/functions/mcp.ts` |
+| Streamable HTTP, rate limit, 405s | `src/gateway/httpHandler.ts`, `src/gateway/rateLimit.ts` |
+| Default tools, `ireland_call`, `runTool` | `src/gateway/server.ts` |
+| Typed toolsets (`?toolsets=`, `/mcp/x/{source}`) | `src/gateway/toolsets.ts` |
+| `search`, `fetch`, `nearby`, place resolution | `src/cross/` |
+| `ireland_query` tables and pipeline | `src/gateway/query.ts`, `src/gateway/table.ts` |
+| Cache, stale fallback, persistent table | `src/gateway/cache.ts`, `src/gateway/tableStore.ts`, `src/gateway/context.ts` |
+| Timeouts, retry, circuit breakers | `src/gateway/http.ts`, `src/gateway/upstreamBudget.ts` |
+| Envelope, list bounds, token budget, errors | `src/gateway/envelope.ts`, `src/gateway/errors.ts` |
+| A specific publisher | `src/sources/<id>/index.ts` and its test and fixtures |
+| CKAN, ArcGIS, CSV and XLSX helpers | `src/sources/ckan/`, `src/sources/arcgis/`, `src/sources/shared/` |
+| Health checks | `src/functions/healthz.ts`, `src/gateway/deepHealth.ts` |
+| Telemetry and privacy | `src/gateway/otel.ts`, `src/gateway/posthog.ts`, `src/gateway/privacy.ts`, `PRIVACY.md` |
+| Azure resources | `infra/service.bicep`, `infra/main.bicep` |
+| CI and deploy | `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`, `scripts/deploy-zip.sh` |
+| Website and playground | `web/app.js` (read `web/AGENTS.md` first) |
+
+`src/registry.ts` is the only wiring point for sources. After changing
+sources or tools, run `npm run counts` to refresh the generated counts.
+
 ## Conventions
 
 - Tools are read-only, named `{source}_{verb}`, and return an evidence envelope

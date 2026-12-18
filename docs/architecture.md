@@ -2,6 +2,8 @@
 
 Ireland MCP is a read-only Model Context Protocol (MCP) server for Irish public data. An AI client asks a question, the server calls one or more official public APIs, and each operation result comes back with the publisher, source URL, licence, attribution and retrieval time attached. The raw `search` and `fetch` tools follow the ChatGPT connector shape instead: `search` returns `{ results: [{ id, title, url }] }`, and `fetch` returns `{ id, title, text, url, metadata }`. `metadata` always identifies the source; most adapters also include the licence and attribution, but EPA, Pobal, TED and World Bank do not yet ([#127](https://github.com/c-mongan/ireland-mcp/issues/127)).
 
+For a file-by-file map with Mermaid diagrams, see [architecture/README.md](architecture/README.md).
+
 The hosted server is a stateless Azure Functions Flex app at `https://mcp.irishopendata.ie/mcp`. The same code runs locally over stdio (`ireland-mcp`) or HTTP (`npm run dev:http`).
 
 | Diagram | Editable source |
@@ -80,8 +82,8 @@ ireland-mcp
 
 | Area | Main files | What it does |
 | --- | --- | --- |
-| Source adapters | `src/sources/<id>/index.ts` | 36 public sources (see [`counts.json`](counts.json)) plus `cross`. Each module declares `info` (licence, attribution), `tools`, and optionally `search` and `fetchById`. |
-| MCP surface | `src/gateway/server.ts`, `src/cross/index.ts` | Seven default meta tools. `search` fans out to searchable sources with a per-source deadline. `fetch` resolves `<source>:<key>` ids. |
+| Source adapters | `src/sources/<id>/index.ts` | 39 public sources (see [`counts.json`](counts.json)) plus `cross`. Each module declares `info` (licence, attribution), `tools`, and optionally `search` and `fetchById`. |
+| MCP surface | `src/gateway/server.ts`, `src/cross/index.ts` | Nine default tools. `search` fans out to searchable sources with a per-source deadline. `fetch` resolves `<source>:<key>` ids. |
 | Hosting | `src/functions/mcp.ts`, `infra/service.bicep` | Flex Consumption app with system identity. Storage uses managed identity and has shared keys off. The optional NTA key is a Key Vault reference; the optional Logainm key is an app setting. Without them those sources return NOT_CONFIGURED. |
 | Legal corpus | `packages/irish-legal-mcp/src/` | Policy-gated ingestion, then a file or blob store, then search/fetch with currentness warnings. `current_law_verified` is always `false`. |
 | Website | `web/app.js`, `web/staticwebapp.config.json` | Static site. The playground calls `/mcp` anonymously with JSON-RPC. CSP restricts `connect-src`. |
@@ -94,7 +96,7 @@ ireland-mcp
 git push → CI (lint, typecheck, tests, build, inspector, e2e)
 manual workflow_dispatch → deploy.yml (environment: production, OIDC)
   → azd provision (Bicep) → deploy-zip.sh (checks IRELAND_MCP_EXPECTED_REVISION)
-  → smoke: GET /healthz + Inspector tools/list expects the 7 default tools
+  → smoke: GET /healthz release matches the commit, then check:mcp against the endpoint
 push to main touching web/ → deploy-site.yml → Azure Static Web Apps (irishopendata.ie)
 manual (or a change to its own workflow) → deploy-legal.yml (legal:check, then legal corpus rollout)
 v* tag → publish-registry.yml → npm + MCP Registry

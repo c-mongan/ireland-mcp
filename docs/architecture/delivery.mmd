@@ -1,0 +1,14 @@
+%% Ireland MCP: CI, deployment and production monitoring.
+%% Source: .github/workflows/*.yml, scripts/deploy-zip.sh, infra/*.bicep
+flowchart LR
+  PR["Pull request / push"] --> CI["ci.yml<br/>lint, typecheck, coverage tests,<br/>build, Inspector, check:mcp, e2e"]
+  PR --> CHR["chromatic.yml<br/>Storybook visual checks"]
+  MAN["Manual dispatch"] --> DEP["deploy.yml (OIDC)<br/>azd provision Bicep"]
+  DEP --> ZIP["deploy-zip.sh<br/>clean checkout = expected SHA"]
+  ZIP --> FN["Azure Functions Flex<br/>mcp.irishopendata.ie"]
+  DEP --> SMK["Smoke: /healthz release = SHA,<br/>then check:mcp on endpoint"]
+  MAIN["Push to main, web/"] --> SWA["deploy-site.yml<br/>Static Web Apps"]
+  TAG["v* tag"] --> REGY["publish-registry.yml<br/>npm + MCP Registry"]
+  NIGHT["Nightly 05:30 UTC"] --> LIVE["live-smoke.yml<br/>live:sanity, opens issue on failure"]
+  CRON["Every 30 min"] --> STAT["status.yml<br/>status branch JSON"]
+  FN -.-> AVAIL["App Insights availability<br/>tests and alerts"]
