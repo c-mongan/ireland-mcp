@@ -11,6 +11,7 @@ const dataset = shape({ id: text, title: text, resources: records });
 const datastore = shape({ total: number, fields: records, records });
 const searchDatasets = shape({ total: number, datasets: records });
 const geographicPoint = shape({ lat: number, lon: number });
+const nullableTimestamp = (v) => v === null || (text(v) && /^\d{4}-\d{2}-\d{2}T/.test(v) && Number.isFinite(Date.parse(v)));
 const nullableNumber = (v) => v === null || number(v);
 const observation = (row) => object(row) && text(row.time) && nullableNumber(row.temperature_c);
 const stationObservations = (data) => {
@@ -43,7 +44,7 @@ const votedExpenditure = (data) => spendingTotals(data) && data.unit === "EUR"
 
 export const operationContracts = {
   logainm_search_places: (data) => shape({ total: number, page: positive, places: records })(data)
-    && data.places.every(shape({ id: positive, url: text, names: records, created_at: text })) && data.total >= data.places.length,
+    && data.places.every(shape({ id: positive, url: text, names: records, created_at: nullableTimestamp })) && data.total >= data.places.length,
   failte_search: (data) => shape({ dataset: (value) => ["accommodation", "attractions"].includes(value), records, total: number, export_rows: positive, export_sha256: text, export_retrieved_at: text })(data)
     && data.records.every(shape({ name: text, latitude: nullableNumber, longitude: nullableNumber })) && data.total >= data.records.length,
   tfi_static_search_stops: (data) => shape({ stops: records, total: number, offset: number, fetched_at: text })(data)
