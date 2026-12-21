@@ -2,117 +2,117 @@
   "name": "ireland-mcp",
   "version": "1.2.0",
   "status": "degraded",
-  "checked_at": "2026-12-21T16:40:14.033Z",
+  "checked_at": "2026-12-21T17:11:39.476Z",
   "cached": false,
   "sources": [
     {
       "source": "failte-ireland",
       "status": "down",
-      "latencyMs": 134,
+      "latencyMs": 136,
       "httpStatus": 403,
       "error": "HTTP 403"
     },
     {
       "source": "tfi-static",
       "status": "up",
-      "latencyMs": 175,
+      "latencyMs": 161,
       "httpStatus": 200
     },
     {
       "source": "gsi",
       "status": "up",
-      "latencyMs": 135,
+      "latencyMs": 139,
       "httpStatus": 200
     },
     {
       "source": "logainm",
       "status": "up",
-      "latencyMs": 898,
+      "latencyMs": 1475,
       "httpStatus": 200
     },
     {
       "source": "lobbying",
       "status": "up",
-      "latencyMs": 278,
+      "latencyMs": 232,
       "httpStatus": 200
     },
     {
       "source": "paygap",
       "status": "up",
-      "latencyMs": 416,
+      "latencyMs": 400,
       "httpStatus": 200
     },
     {
       "source": "council-budgets",
       "status": "up",
-      "latencyMs": 194,
+      "latencyMs": 408,
       "httpStatus": 200
     },
     {
       "source": "cso",
       "status": "up",
-      "latencyMs": 350,
+      "latencyMs": 591,
       "httpStatus": 200
     },
     {
       "source": "world-bank",
       "status": "up",
-      "latencyMs": 348,
+      "latencyMs": 674,
       "httpStatus": 200
     },
     {
       "source": "eurostat",
       "status": "up",
-      "latencyMs": 275,
+      "latencyMs": 494,
       "httpStatus": 200
     },
     {
       "source": "ecb",
       "status": "up",
-      "latencyMs": 3673,
+      "latencyMs": 42,
       "httpStatus": 200
     },
     {
       "source": "pobal",
       "status": "up",
-      "latencyMs": 1789,
+      "latencyMs": 458,
       "httpStatus": 200
     },
     {
       "source": "oireachtas",
       "status": "up",
-      "latencyMs": 962,
+      "latencyMs": 519,
       "httpStatus": 200
     },
     {
       "source": "geohive",
       "status": "up",
-      "latencyMs": 1410,
+      "latencyMs": 1499,
       "httpStatus": 200
     },
     {
       "source": "wikidata",
       "status": "down",
-      "latencyMs": 339,
+      "latencyMs": 644,
       "httpStatus": 403,
       "error": "HTTP 403"
     },
     {
       "source": "data-gov-ie",
       "status": "up",
-      "latencyMs": 1839,
+      "latencyMs": 454,
       "httpStatus": 200
     },
     {
       "source": "ncse",
       "status": "up",
-      "latencyMs": 375,
+      "latencyMs": 655,
       "httpStatus": 200
     },
     {
       "source": "cro",
       "status": "up",
-      "latencyMs": 450,
+      "latencyMs": 717,
       "httpStatus": 200
     },
     {
@@ -136,13 +136,13 @@
     {
       "source": "smart-dublin",
       "status": "up",
-      "latencyMs": 371,
+      "latencyMs": 667,
       "httpStatus": 200
     },
     {
       "source": "met-eireann",
       "status": "up",
-      "latencyMs": 491,
+      "latencyMs": 753,
       "httpStatus": 200
     },
     {
@@ -154,95 +154,95 @@
     {
       "source": "legislation",
       "status": "up",
-      "latencyMs": 439,
+      "latencyMs": 721,
       "httpStatus": 200
     },
     {
       "source": "eu-law",
       "status": "up",
-      "latencyMs": 463,
+      "latencyMs": 726,
       "httpStatus": 200
     },
     {
       "source": "ppr",
       "status": "up",
-      "latencyMs": 469,
+      "latencyMs": 743,
       "httpStatus": 200
     },
     {
       "source": "irish-rail",
       "status": "up",
-      "latencyMs": 509,
+      "latencyMs": 777,
       "httpStatus": 200
     },
     {
       "source": "luas",
       "status": "up",
-      "latencyMs": 560,
+      "latencyMs": 740,
       "httpStatus": 200
     },
     {
       "source": "eirgrid",
       "status": "up",
-      "latencyMs": 581,
+      "latencyMs": 792,
       "httpStatus": 200
     },
     {
       "source": "marine",
       "status": "up",
-      "latencyMs": 592,
+      "latencyMs": 848,
       "httpStatus": 200
     },
     {
       "source": "opw-water",
       "status": "up",
-      "latencyMs": 1010,
+      "latencyMs": 1246,
       "httpStatus": 200
     },
     {
       "source": "planning",
       "status": "up",
-      "latencyMs": 501,
+      "latencyMs": 779,
       "httpStatus": 200
     },
     {
       "source": "census-areas",
       "status": "up",
-      "latencyMs": 509,
+      "latencyMs": 773,
       "httpStatus": 200
     },
     {
       "source": "epa",
       "status": "down",
-      "latencyMs": 547,
+      "latencyMs": 834,
       "httpStatus": 403,
       "error": "HTTP 403"
     },
     {
       "source": "heritage",
       "status": "up",
-      "latencyMs": 565,
+      "latencyMs": 817,
       "httpStatus": 200
     },
     {
       "source": "environment-sites",
       "status": "up",
-      "latencyMs": 521,
+      "latencyMs": 809,
       "httpStatus": 200
     },
     {
       "source": "ted",
       "status": "up",
-      "latencyMs": 605,
+      "latencyMs": 833,
       "httpStatus": 200
     },
     {
       "source": "bikes",
       "status": "up",
-      "latencyMs": 585,
+      "latencyMs": 875,
       "httpStatus": 200
     }
   ],
   "breakers": {},
-  "fetched_at": "2026-12-21T16:40:09.893Z"
+  "fetched_at": "2026-12-21T17:11:33.817Z"
 }
